@@ -69,6 +69,10 @@ export function openLocalModal(modalRoot, currentConfig, { onStartMatch, onClose
             <!-- SQUAD BUILDER -->
             <div class="px-subcard" style="display:flex;flex-direction:column;gap:10px;">
               <div style="font-size:12px;color:var(--frame-gold);">1. EQUIPOS, HUMANOS Y BOTS</div>
+              <div class="px-panel-parchment" style="padding:7px 10px;font-size:10px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span>INTEGRANTES EN CANCHA: ${stats.leftFieldTotal + stats.rightFieldTotal + (draft.withGoalkeeper ? 2 : 0)}</span>
+                <span>${stats.leftFieldTotal}v${stats.rightFieldTotal}${draft.withGoalkeeper ? ' + 2 GK' : ''}</span>
+              </div>
 
               <div style="display:flex;align-items:center;justify-content:space-between;">
                 <span style="font-size:11px;">JUGADOR 2 (TECLADO):</span>

@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 
 import {
   BOT_DIFFICULTIES,
+  DEFAULT_CONTROLS,
   GAME_MODES,
   MAX_FIELD_PER_TEAM,
   MAX_ONLINE_SLOTS,
   PHYSICS,
   PITCH_PRESETS,
+  formatKeyCode,
   pickPitchPreset
 } from '../src/data/constants.js';
 import { BOOTS_CATALOG, JERSEY_CATALOG, resolveOutfitVisuals } from '../src/data/cosmetics.js';
@@ -214,4 +216,28 @@ test('guest progress merges cleanly into registered profile and invite room pars
   assert.equal(parseInviteRoomCode('?room=invalid'), null);
   assert.equal(parseInviteRoomCode('?room=1234567O'), null);
   assert.equal(parseInviteRoomCode(''), null);
+});
+
+test('ergonomic Space kick, dual Arrow+WASD 1P movement, and velocity interpolation run smoothly', () => {
+  assert.equal(DEFAULT_CONTROLS[0].kick, 'Space');
+  assert.equal(DEFAULT_CONTROLS[0].dash, 'ShiftLeft');
+  assert.equal(formatKeyCode('Space'), 'ESPACIO');
+
+  const engine = new GameEngine();
+  engine.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: { p2Mode: 'OFF', team1Bots: 0, team2Bots: 0, withGoalkeeper: false }
+  });
+
+  const p1 = engine.state.players[0];
+  const startX = p1.x;
+  engine.keysDown.add('ArrowRight');
+  engine.update(0.05, null);
+  assert.ok(p1.vx > 0 && p1.x > startX, 'ArrowRight must move P1 immediately in 1P mode');
+
+  p1.netX = p1.x;
+  p1.vx = 180;
+  const beforeInterp = p1.x;
+  engine.interpolate(0.03, null);
+  assert.ok(p1.x > beforeInterp && p1.netX > beforeInterp, 'Client interpolation must extrapolate smoothly with velocity');
 });

@@ -45,11 +45,17 @@ export function openOnlineModal(modalRoot, { autoJoinCode = null, onStartMultipl
     const profile = profileStore.activeProfile;
     const t = multiplayer.transport; // 'colyseus' | 'supabase' | 'lan'
     const playersList = Object.entries(multiplayer.players || {}).sort((a, b) => Number(a[0]) - Number(b[0]));
-    const leftCount = playersList.filter(([, p]) => p.team === 'LEFT').length;
-    const rightCount = playersList.filter(([, p]) => p.team === 'RIGHT').length;
+    const leftHumans = playersList.filter(([, p]) => p.team === 'LEFT');
+    const rightHumans = playersList.filter(([, p]) => p.team === 'RIGHT');
+    const botsL = Number(multiplayer.roomConfig.team1Bots || 0);
+    const botsR = Number(multiplayer.roomConfig.team2Bots || 0);
+    const botsTotal = botsL + botsR;
+    const gkTotal = multiplayer.roomConfig.withGoalkeeper ? 2 : 0;
+    const totalMatch = playersList.length + botsTotal + gkTotal;
     const mode = GAME_MODES[multiplayer.roomConfig.modeIndex] || GAME_MODES[0];
     const lanUrls = multiplayer.lanInfo?.suggestedClientUrls || [];
     const onlineBadge = multiplayer.colyseusOnline ? 'SERVIDOR 10v10 LISTO' : 'MODO NUBE / LAN';
+    const hostUid = playersList[0]?.[1]?.uid;
 
     modalRoot.classList.remove('hidden');
     modalRoot.setAttribute('aria-hidden', 'false');
@@ -136,8 +142,11 @@ export function openOnlineModal(modalRoot, { autoJoinCode = null, onStartMultipl
                 ${multiplayer.publicServers.length ? multiplayer.publicServers.map(srv => `
                   <div class="px-subcard" style="padding:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
                     <div style="min-width:0;">
-                      <div style="font-size:11px;color:#fff;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${srv.name} [${srv.code}]</div>
-                      <div style="font-size:9px;color:var(--text-muted);">${srv.playerCount}/${srv.maxPlayers} · ${srv.modeLabel || ''}</div>
+                      <div style="font-size:11px;color:#fff;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${srv.name}</div>
+                      <div style="display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap;">
+                        <span class="px-badge px-badge-green" style="padding:2px 6px;font-size:9px;"><span class="live-dot"></span> ${srv.playerCount}/${srv.maxPlayers} INTEGRANTES</span>
+                        <span style="font-size:9px;color:var(--text-muted);">${srv.code} · ${srv.modeLabel || ''}</span>
+                      </div>
                     </div>
                     <button type="button" class="px-btn px-btn-green px-btn-sm" data-join-code="${srv.code}" ${multiplayer.roomCode === srv.code ? 'disabled' : ''}>
                       ${multiplayer.roomCode === srv.code ? 'DENTRO' : 'ENTRAR'}
@@ -150,30 +159,56 @@ export function openOnlineModal(modalRoot, { autoJoinCode = null, onStartMultipl
             <!-- RIGHT: ACTIVE LOBBY -->
             <div class="px-subcard" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
               <div>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                  <span style="font-size:12px;color:var(--frame-gold);">2. LOBBY DE PARTIDO</span>
-                  ${multiplayer.active ? `<span class="px-badge px-badge-gold" style="letter-spacing:2px;">${multiplayer.roomCode}</span>` : ''}
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span style="font-size:12px;color:var(--frame-gold);">2. INTEGRANTES EN SALA</span>
+                  ${multiplayer.active ? `
+                    <span class="px-badge px-badge-green" style="font-size:10px;">
+                      <span class="live-dot"></span> ${playersList.length}/${multiplayer.maxPlayers} CONECTADOS (${totalMatch} EN CANCHA)
+                    </span>
+                  ` : ''}
                 </div>
 
                 ${multiplayer.active ? `
                   <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
-                    <button id="onl-copy-invite-btn" class="px-btn px-btn-sky px-btn-sm" type="button">${icon('copy', 12, '#fff')} COPIAR LINK INVITACIÓN</button>
-                    <button id="onl-copy-btn" class="px-btn px-btn-slate px-btn-sm" type="button">${icon('copy', 12, '#fff')} CÓDIGO</button>
+                    <button id="onl-copy-invite-btn" class="px-btn px-btn-sky px-btn-sm" type="button">${icon('copy', 12, '#fff')} COPIAR LINK</button>
+                    <button id="onl-copy-btn" class="px-btn px-btn-slate px-btn-sm" type="button">${icon('copy', 12, '#fff')} ${multiplayer.roomCode}</button>
                     <button id="onl-swap-btn" class="px-btn px-btn-gold px-btn-sm" type="button">CAMBIAR EQUIPO</button>
                   </div>
 
-                  <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-soft);margin-top:8px;">
-                    <span>IZQUIERDA: ${leftCount} + ${multiplayer.roomConfig.team1Bots} bots</span>
-                    <span>DERECHA: ${rightCount} + ${multiplayer.roomConfig.team2Bots} bots</span>
-                  </div>
-
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;max-height:145px;overflow-y:auto;">
-                    ${playersList.map(([slot, p]) => `
-                      <div class="px-badge ${Number(slot) === multiplayer.localSlot ? 'px-badge-green' : 'px-badge-sky'}" style="justify-content:space-between;">
-                        <span>${p.name}</span>
-                        <span>${p.team}</span>
+                  <div class="roster-grid-2" style="margin-top:8px;">
+                    <div class="roster-team-box">
+                      <div class="roster-team-head" style="color:var(--sky-hi);">
+                        <span>AZUL (${leftHumans.length}/10)</span>
+                        <span>+${botsL} BOTS</span>
                       </div>
-                    `).join('')}
+                      ${leftHumans.length ? leftHumans.map(([slot, p]) => {
+                        const isMe = Number(slot) === multiplayer.localSlot;
+                        const isHostSlot = p.uid && hostUid && p.uid === hostUid;
+                        return `
+                          <div class="roster-player-row ${isMe ? 'is-me' : ''}">
+                            <span>${p.name}</span>
+                            <span style="font-size:9px;color:var(--frame-gold);">${isMe ? 'TÚ' : (isHostSlot ? 'HOST' : 'JUG')}</span>
+                          </div>
+                        `;
+                      }).join('') : `<div style="font-size:10px;color:var(--text-muted);padding:4px 0;">Sin jugadores humanos</div>`}
+                    </div>
+
+                    <div class="roster-team-box">
+                      <div class="roster-team-head" style="color:var(--crimson-hi);">
+                        <span>ROJO (${rightHumans.length}/10)</span>
+                        <span>+${botsR} BOTS</span>
+                      </div>
+                      ${rightHumans.length ? rightHumans.map(([slot, p]) => {
+                        const isMe = Number(slot) === multiplayer.localSlot;
+                        const isHostSlot = p.uid && hostUid && p.uid === hostUid;
+                        return `
+                          <div class="roster-player-row ${isMe ? 'is-me' : ''}">
+                            <span>${p.name}</span>
+                            <span style="font-size:9px;color:var(--frame-gold);">${isMe ? 'TÚ' : (isHostSlot ? 'HOST' : 'JUG')}</span>
+                          </div>
+                        `;
+                      }).join('') : `<div style="font-size:10px;color:var(--text-muted);padding:4px 0;">Sin jugadores humanos</div>`}
+                    </div>
                   </div>
 
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">

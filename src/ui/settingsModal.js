@@ -104,12 +104,8 @@ export function openSettingsModal(modalRoot, engineConfig, uiPrefs, { onSave, on
                 </span>
               </div>
               <div style="font-size:11px;color:var(--text-soft);line-height:1.55;">
-                <strong>Stick Izq / D-Pad:</strong> Mover &nbsp;·&nbsp;
-                <strong>A / ✕:</strong> Pase rápido o Mantener = Tiro Potente &nbsp;·&nbsp;
-                <strong>B / ○:</strong> Dash &nbsp;·&nbsp;
-                <strong>X / □:</strong> Barrida &nbsp;·&nbsp;
-                <strong>Y / △ / RB:</strong> Activar Poder &nbsp;·&nbsp;
-                <strong>Start:</strong> Pausa
+                <strong>Modo Rápido (1P / Online):</strong> Puedes moverte con <strong>WASD</strong> o <strong>Flechas ↑↓←→</strong> y patear al instante con <strong>ESPACIO</strong>.<br/>
+                <strong>Mando:</strong> Stick / D-Pad Mover · <strong>A/✕</strong> Patear · <strong>B/○</strong> Dash · <strong>X/□</strong> Barrida · <strong>Y/RB</strong> Poder · <strong>Start</strong> Pausa
               </div>
             </div>
           ` : ''}

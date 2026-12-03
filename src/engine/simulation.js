@@ -683,6 +683,14 @@ export class GameEngine {
           if (this.keysDown.has(p.controls.right)) ix += 1;
           if (this.keysDown.has(p.controls.up)) iy -= 1;
           if (this.keysDown.has(p.controls.down)) iy += 1;
+          if (this.state.modeKind !== 'LOCAL' || this.config.p2Mode === 'OFF') {
+            if (this.keysDown.has('ArrowLeft')) ix -= 1;
+            if (this.keysDown.has('ArrowRight')) ix += 1;
+            if (this.keysDown.has('ArrowUp')) iy -= 1;
+            if (this.keysDown.has('ArrowDown')) iy += 1;
+          }
+          ix = Math.max(-1, Math.min(1, ix));
+          iy = Math.max(-1, Math.min(1, iy));
           if (ix === 0 && iy === 0 && this.gamepadInput?.active && (p.index === 0 || (mpState?.active && p.onlineSlot === mpState.localSlot))) {
             ix = this.gamepadInput.x;
             iy = this.gamepadInput.y;
@@ -1017,7 +1025,7 @@ export class GameEngine {
 
   serializeSnapshot(serverNow) {
     const playerFields = [
-      'x', 'y', 'vx', 'vy', 'facingX', 'facingY', 'dashTimer', 'dashCooldown',
+      'vx', 'vy', 'facingX', 'facingY', 'dashTimer', 'dashCooldown',
       'slideTimer', 'slideCooldown', 'recoveryTimer', 'kickCooldown', 'kickAnimTimer',
       'stunTimer', 'pickupCooldown', 'gkSaveAnim', 'runCycle', 'celebratePhase',
       'powerEnergy', 'powerActiveTimer', 'frozenTimer', 'speedBoostTimer', 'magnetTimer'
@@ -1043,14 +1051,16 @@ export class GameEngine {
           role: p.role,
           label: p.label,
           onlineSlot: p.onlineSlot,
-          powerId: p.powerId
+          powerId: p.powerId,
+          x: r2(p.x),
+          y: r2(p.y),
+          kickChargeTime: r2(p.kickChargeTime)
         };
         playerFields.forEach(k => { item[k] = r1(p[k]); });
-        item.kickChargeTime = r2(p.kickChargeTime);
         return item;
       }),
       ball: this.state.ball ? {
-        x: r1(this.state.ball.x), y: r1(this.state.ball.y),
+        x: r2(this.state.ball.x), y: r2(this.state.ball.y),
         vx: r1(this.state.ball.vx), vy: r1(this.state.ball.vy),
         z: r1(this.state.ball.z), vz: r1(this.state.ball.vz),
         owner: this.state.ball.owner ? this.state.ball.owner.index : -1,
@@ -1153,22 +1163,78 @@ export class GameEngine {
     this.callbacks.onHudTick?.(this);
   }
 
-  interpolate(dt) {
+  interpolate(dt, mpState = null) {
     updateParticles(this.state, this.pitch, dt);
-    const blend = Math.min(1, dt * 18);
+    const blend = Math.min(1, dt * 24);
+    const isPlaying = this.state.screen === 'PLAYING';
+    const c0 = this.config.controls?.[0];
+
     for (const p of this.state.players) {
+      if (isPlaying && Number.isFinite(p.netX) && Number.isFinite(p.netY)) {
+        // Velocity dead-reckoning between network ticks prevents 30Hz step stutter
+        p.netX = Math.max(this.pitch.left - 12, Math.min(this.pitch.right + 12, p.netX + (p.vx || 0) * dt * 0.88));
+        p.netY = Math.max(this.pitch.top - 12, Math.min(this.pitch.bottom + 12, p.netY + (p.vy || 0) * dt * 0.88));
+      }
+
       if (Number.isFinite(p.netX) && Number.isFinite(p.netY)) {
         const dist = Math.hypot(p.netX - p.x, p.netY - p.y);
-        if (dist > 150) { p.x = p.netX; p.y = p.netY; }
-        else { p.x += (p.netX - p.x) * blend; p.y += (p.netY - p.y) * blend; }
+        if (dist > 140) {
+          p.x = p.netX;
+          p.y = p.netY;
+        } else {
+          p.x += (p.netX - p.x) * blend;
+          p.y += (p.netY - p.y) * blend;
+        }
+      }
+
+      if (isPlaying) {
+        // Zero-latency local facing feel for the remote player
+        if (!p.isBot && mpState?.active && p.onlineSlot === mpState.localSlot && c0) {
+          let lx = 0;
+          let ly = 0;
+          if (this.keysDown.has(c0.left) || this.keysDown.has('ArrowLeft')) lx -= 1;
+          if (this.keysDown.has(c0.right) || this.keysDown.has('ArrowRight')) lx += 1;
+          if (this.keysDown.has(c0.up) || this.keysDown.has('ArrowUp')) ly -= 1;
+          if (this.keysDown.has(c0.down) || this.keysDown.has('ArrowDown')) ly += 1;
+          if (lx === 0 && ly === 0 && this.gamepadInput?.active) {
+            lx = this.gamepadInput.x;
+            ly = this.gamepadInput.y;
+          }
+          if (lx !== 0 || ly !== 0) {
+            const lLen = Math.hypot(lx, ly) || 1;
+            p.facingX = lx / lLen;
+            p.facingY = ly / lLen;
+          }
+        }
+        const spd = Math.hypot(p.vx || 0, p.vy || 0);
+        p.runCycle = spd > 18 && p.slideTimer <= 0 ? p.runCycle + spd * dt * 0.08 : 0;
       }
     }
-    if (this.state.ball && Number.isFinite(this.state.ball.netX) && Number.isFinite(this.state.ball.netY)) {
-      const bDist = Math.hypot(this.state.ball.netX - this.state.ball.x, this.state.ball.netY - this.state.ball.y);
-      if (bDist > 170) { this.state.ball.x = this.state.ball.netX; this.state.ball.y = this.state.ball.netY; }
-      else {
-        this.state.ball.x += (this.state.ball.netX - this.state.ball.x) * blend;
-        this.state.ball.y += (this.state.ball.netY - this.state.ball.y) * blend;
+
+    const ball = this.state.ball;
+    if (ball) {
+      if (isPlaying && ball.owner) {
+        const owner = ball.owner;
+        const dirLen = Math.hypot(owner.facingX, owner.facingY) || 1;
+        ball.x = owner.x + (owner.facingX / dirLen) * PHYSICS.dribbleHoldDist;
+        ball.y = owner.y + (owner.facingY / dirLen) * PHYSICS.dribbleHoldDist + 3;
+        ball.netX = ball.x;
+        ball.netY = ball.y;
+        ball.spinAngle += Math.hypot(owner.vx || 0, owner.vy || 0) * dt * 0.08;
+      } else if (Number.isFinite(ball.netX) && Number.isFinite(ball.netY)) {
+        if (isPlaying) {
+          ball.netX += (ball.vx || 0) * dt * 0.9;
+          ball.netY += (ball.vy || 0) * dt * 0.9;
+          ball.spinAngle += Math.hypot(ball.vx || 0, ball.vy || 0) * dt * 0.08;
+        }
+        const bDist = Math.hypot(ball.netX - ball.x, ball.netY - ball.y);
+        if (bDist > 160) {
+          ball.x = ball.netX;
+          ball.y = ball.netY;
+        } else {
+          ball.x += (ball.netX - ball.x) * Math.min(1, dt * 26);
+          ball.y += (ball.netY - ball.y) * Math.min(1, dt * 26);
+        }
       }
     }
   }

@@ -1,39 +1,39 @@
 :root {
-  /* Core RPG Pixel Palette (Inspired by Pixel RPG & Stadium Arcade) */
-  --bg-night: #121526;
-  --bg-deep: #1a1829;
-  --panel-slate: #262238;
-  --panel-slate-hi: #342f4d;
-  --panel-dark: #171424;
-  --parchment: #f3dfb8;
-  --parchment-dark: #d9be8b;
-  --ink-dark: #2b1d12;
+  /* Modern Arcade Pixel Palette — High Contrast & Vibrant Stadium Clarity */
+  --bg-night: #0b1020;
+  --bg-deep: #11172d;
+  --panel-slate: #171f3b;
+  --panel-slate-hi: #253159;
+  --panel-dark: #0e1326;
+  --parchment: #f6e7c6;
+  --parchment-dark: #d7bc87;
+  --ink-dark: #1d140c;
 
-  /* Pixel Bevel Gold / Wood Frame */
-  --frame-gold: #f5c26b;
-  --frame-gold-mid: #c8862e;
-  --frame-gold-dark: #6b4114;
-  --outline-black: #0c0a14;
+  /* Crisp Gold & Midnight Borders */
+  --frame-gold: #ffd166;
+  --frame-gold-mid: #d6932b;
+  --frame-gold-dark: #7a4b12;
+  --outline-black: #070912;
 
   /* Vibrant Game Accents */
-  --emerald: #37b24d;
+  --emerald: #2fb344;
   --emerald-hi: #69db7c;
-  --emerald-dark: #1d642a;
-  --sky: #22b8cf;
-  --sky-hi: #66d9e8;
-  --sky-dark: #0c6473;
-  --royal: #4c6ef5;
+  --emerald-dark: #176926;
+  --sky: #18a9c4;
+  --sky-hi: #66e3f4;
+  --sky-dark: #0a5d70;
+  --royal: #4263eb;
   --royal-hi: #748ffc;
-  --royal-dark: #243996;
+  --royal-dark: #223599;
   --violet: #9c36b5;
-  --violet-hi: #da77f2;
+  --violet-hi: #e599f7;
   --violet-dark: #541963;
   --crimson: #e03131;
   --crimson-hi: #ff8787;
-  --crimson-dark: #7d1515;
+  --crimson-dark: #861515;
   --amber: #f59f00;
   --amber-hi: #ffe066;
-  --amber-dark: #8c5500;
+  --amber-dark: #945800;
 
   /* Rarity Tiers (Inventory Slots) */
   --rarity-common: #94a3b8;
@@ -42,9 +42,9 @@
   --rarity-legendary: #facc15;
 
   /* Typography */
-  --text-light: #fffdf7;
-  --text-soft: #cbd5f5;
-  --text-muted: #9aa5cc;
+  --text-light: #ffffff;
+  --text-soft: #d5e0ff;
+  --text-muted: #93a3cc;
   --font-display: 'Press Start 2P', 'Silkscreen', 'Courier New', monospace;
   --font-ui: 'Silkscreen', 'Courier New', monospace;
 }
@@ -73,8 +73,8 @@ html, body {
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: var(--panel-dark);

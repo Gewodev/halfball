@@ -1,6 +1,6 @@
 import { GAME_MODES, TEAM_PALETTE, formatKeyCode } from '../data/constants.js';
-import { getConnectedGamepadName } from '../engine/gamepad.js';
 import { getPowerById } from '../data/powers.js';
+import { getConnectedGamepadName } from '../engine/gamepad.js';
 import { multiplayer } from '../services/multiplayer.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
@@ -11,7 +11,7 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
     <div id="match-hud" class="px-panel game-hud hidden">
       <div class="hud-side left">
         <div id="hud-l-swatch" class="hud-swatch"></div>
-        <span id="hud-l-name" class="hud-team-label">AZUL</span>
+        <span id="hud-l-name" class="hud-team-label">AZUL (1)</span>
         <span id="hud-l-score" class="hud-score-num">0</span>
       </div>
 
@@ -19,13 +19,14 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
         <div id="hud-clock" class="hud-clock">02:00</div>
         <div class="hud-sub-tags">
           <span id="hud-mode-tag">CLÁSICO</span>
-          <span id="hud-net-tag" class="px-badge px-badge-green hidden">LAN</span>
+          <span id="hud-roster-tag" class="px-badge px-badge-sky" style="padding:2px 6px;font-size:9px;">2 EN CANCHA</span>
+          <span id="hud-net-tag" class="px-badge px-badge-green hidden" style="padding:2px 6px;font-size:9px;">LAN</span>
         </div>
       </div>
 
       <div class="hud-side right">
         <span id="hud-r-score" class="hud-score-num">0</span>
-        <span id="hud-r-name" class="hud-team-label">ROJO</span>
+        <span id="hud-r-name" class="hud-team-label">(1) ROJO</span>
         <div id="hud-r-swatch" class="hud-swatch"></div>
         <button id="hud-btn-pad" class="px-btn px-btn-sm px-btn-slate" type="button">PAD</button>
         <button id="hud-btn-sfx" class="px-btn px-btn-sm px-btn-slate" type="button">${icon('sound', 13, '#fff')}</button>
@@ -114,91 +115,176 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
 
   const el = (id) => container.querySelector('#' + id);
 
+  // Cache references & last rendered strings so 60Hz ticks perform ZERO DOM reflow/innerHTML thrashing
+  const nodes = {
+    hud: el('match-hud'),
+    lSwatch: el('hud-l-swatch'),
+    rSwatch: el('hud-r-swatch'),
+    lName: el('hud-l-name'),
+    rName: el('hud-r-name'),
+    lScore: el('hud-l-score'),
+    rScore: el('hud-r-score'),
+    clock: el('hud-clock'),
+    modeTag: el('hud-mode-tag'),
+    rosterTag: el('hud-roster-tag'),
+    netTag: el('hud-net-tag'),
+    goalOverlay: el('hud-goal-overlay'),
+    goalSub: el('hud-goal-sub'),
+    kickoffOverlay: el('hud-kickoff-overlay'),
+    pauseOverlay: el('hud-pause-overlay'),
+    gameoverOverlay: el('hud-gameover-overlay'),
+    touchPadLayer: el('hud-touch-pad'),
+    btnPad: el('hud-btn-pad'),
+    powerDock: el('hud-power-dock'),
+    powerIcon: el('hud-power-icon'),
+    powerName: el('hud-power-name'),
+    powerPct: el('hud-power-pct'),
+    powerFill: el('hud-power-fill'),
+    btnUsePower: el('hud-btn-use-power'),
+    ctrlStrip: el('hud-controls-strip')
+  };
+
+  const cache = {};
+  const setText = (key, node, value) => {
+    const str = String(value);
+    if (cache[key] !== str) {
+      cache[key] = str;
+      node.textContent = str;
+    }
+  };
+  const setToggle = (key, node, cls, active) => {
+    const val = Boolean(active);
+    if (cache[key] !== val) {
+      cache[key] = val;
+      node.classList.toggle(cls, val);
+    }
+  };
+
   const sync = () => {
     const scr = engine.state.screen;
     const inMatch = ['PLAYING', 'GOAL', 'KICKOFF', 'PAUSED', 'GAMEOVER'].includes(scr);
 
-    el('match-hud').classList.toggle('hidden', !inMatch || scr === 'GAMEOVER');
-    el('hud-goal-overlay').classList.toggle('hidden', scr !== 'GOAL');
-    el('hud-kickoff-overlay').classList.toggle('hidden', scr !== 'KICKOFF');
-    el('hud-pause-overlay').classList.toggle('hidden', scr !== 'PAUSED');
-    el('hud-gameover-overlay').classList.toggle('hidden', scr !== 'GAMEOVER');
+    setToggle('hudHide', nodes.hud, 'hidden', !inMatch || scr === 'GAMEOVER');
+    setToggle('goalHide', nodes.goalOverlay, 'hidden', scr !== 'GOAL');
+    setToggle('kickoffHide', nodes.kickoffOverlay, 'hidden', scr !== 'KICKOFF');
+    setToggle('pauseHide', nodes.pauseOverlay, 'hidden', scr !== 'PAUSED');
+    setToggle('goHide', nodes.gameoverOverlay, 'hidden', scr !== 'GAMEOVER');
 
-    const showPad = uiPrefs.touchPad && ['PLAYING', 'GOAL', 'KICKOFF'].includes(scr);
-    el('hud-touch-pad').classList.toggle('hidden', !showPad);
-    el('hud-btn-pad').textContent = uiPrefs.touchPad ? 'PAD: ON' : 'PAD: OFF';
+    const showPad = Boolean(uiPrefs.touchPad && ['PLAYING', 'GOAL', 'KICKOFF'].includes(scr));
+    setToggle('padHide', nodes.touchPadLayer, 'hidden', !showPad);
+    setText('btnPad', nodes.btnPad, uiPrefs.touchPad ? 'PAD: ON' : 'PAD: OFF');
 
     if (!inMatch) {
-      el('hud-power-dock').classList.add('hidden');
+      setToggle('pwrHide', nodes.powerDock, 'hidden', true);
+      setToggle('stripHide', nodes.ctrlStrip, 'hidden', true);
       return;
     }
 
     const t1 = TEAM_PALETTE[engine.config.team1ColorIndex] || TEAM_PALETTE[0];
     const t2 = TEAM_PALETTE[engine.config.team2ColorIndex] || TEAM_PALETTE[1];
-    el('hud-l-swatch').style.background = t1.primary;
-    el('hud-r-swatch').style.background = t2.primary;
-    el('hud-l-name').textContent = engine.storyPhase ? 'TU EQUIPO' : t1.name;
-    el('hud-r-name').textContent = engine.storyPhase ? engine.storyPhase.bossName.toUpperCase() : t2.name;
-    el('hud-l-score').textContent = engine.state.scores.LEFT;
-    el('hud-r-score').textContent = engine.state.scores.RIGHT;
+    if (cache.t1Bg !== t1.primary) {
+      cache.t1Bg = t1.primary;
+      nodes.lSwatch.style.background = t1.primary;
+    }
+    if (cache.t2Bg !== t2.primary) {
+      cache.t2Bg = t2.primary;
+      nodes.rSwatch.style.background = t2.primary;
+    }
+
+    let leftTotal = 0;
+    let rightTotal = 0;
+    let humansCount = 0;
+    let botsCount = 0;
+    for (const p of engine.state.players) {
+      if (p.team === 'LEFT') leftTotal++;
+      else rightTotal++;
+      if (p.isBot) botsCount++;
+      else humansCount++;
+    }
+
+    const lLabel = `${engine.storyPhase ? 'TU EQUIPO' : t1.name} (${leftTotal})`;
+    const rLabel = `(${rightTotal}) ${engine.storyPhase ? engine.storyPhase.bossName.toUpperCase() : t2.name}`;
+    setText('lName', nodes.lName, lLabel);
+    setText('rName', nodes.rName, rLabel);
+    setText('lScore', nodes.lScore, engine.state.scores.LEFT);
+    setText('rScore', nodes.rScore, engine.state.scores.RIGHT);
 
     const mode = GAME_MODES[engine.config.modeIndex] || GAME_MODES[0];
+    let clockStr;
     if (engine.storyPhase || mode.duration > 0) {
       const total = Math.max(0, Math.ceil(engine.state.timeRemaining));
       const mm = String(Math.floor(total / 60)).padStart(2, '0');
       const ss = String(total % 60).padStart(2, '0');
-      el('hud-clock').textContent = `${mm}:${ss}`;
+      clockStr = `${mm}:${ss}`;
     } else {
-      el('hud-clock').textContent = mode.id === 'GOLDEN_GOAL' ? 'GOL ORO' : 'META';
+      clockStr = mode.id === 'GOLDEN_GOAL' ? 'GOL ORO' : 'META';
     }
+    setText('clock', nodes.clock, clockStr);
 
-    el('hud-mode-tag').textContent = engine.storyPhase
+    const modeStr = engine.storyPhase
       ? `${engine.storyPhase.code} · ${engine.storyPhase.title.toUpperCase()}`
-      : `${mode.label} · ${engine.pitch.label}`;
+      : `${mode.label}`;
+    setText('modeTag', nodes.modeTag, modeStr);
 
-    const netTag = el('hud-net-tag');
+    const totalPlayers = leftTotal + rightTotal;
+    const rosterSummary = humansCount > 1
+      ? `${totalPlayers} EN CANCHA (${humansCount} JUG · ${botsCount} BOT)`
+      : `${totalPlayers} EN CANCHA (${leftTotal}v${rightTotal})`;
+    setText('rosterTag', nodes.rosterTag, rosterSummary);
+
+    setToggle('netHide', nodes.netTag, 'hidden', !multiplayer.active);
     if (multiplayer.active) {
-      netTag.classList.remove('hidden');
-      netTag.textContent = multiplayer.isHost
+      const pingBucket = Math.max(1, Math.round(multiplayer.latencyMs || 1));
+      const netStr = multiplayer.isHost
         ? `${multiplayer.transport.toUpperCase()} HOST · ${multiplayer.roomCode}`
-        : `${multiplayer.transport.toUpperCase()} · ${Math.max(1, Math.round(multiplayer.latencyMs))}ms`;
-    } else {
-      netTag.classList.add('hidden');
+        : `${multiplayer.transport.toUpperCase()} · ${pingBucket}ms`;
+      setText('netTag', nodes.netTag, netStr);
     }
 
-    el('hud-goal-sub').textContent = engine.state.goalText || '¡GOOOOL!';
+    setText('goalSub', nodes.goalSub, engine.state.goalText || '¡GOOOOL!');
 
-    // Power Dock for local player
     const localPlayer = engine.state.players.find(p =>
       !p.isBot && (multiplayer.active ? p.onlineSlot === multiplayer.localSlot : p.index === 0)
     );
     const showPower = Boolean(engine.config.powersEnabled && localPlayer && ['PLAYING', 'KICKOFF', 'GOAL'].includes(scr));
-    el('hud-power-dock').classList.toggle('hidden', !showPower);
+    setToggle('pwrHide', nodes.powerDock, 'hidden', !showPower);
     if (showPower) {
       const pwr = getPowerById(localPlayer.powerId);
       const pct = Math.round(localPlayer.powerEnergy || 0);
-      el('hud-power-icon').innerHTML = icon(pwr.icon, 22, pwr.color);
-      el('hud-power-name').textContent = pwr.short;
-      el('hud-power-pct').textContent = `${pct}%`;
-      el('hud-power-fill').style.width = `${pct}%`;
-      el('hud-power-fill').classList.toggle('ready', pct >= 100);
-      el('hud-btn-use-power').disabled = pct < 100;
+      if (cache.powerId !== pwr.id) {
+        cache.powerId = pwr.id;
+        nodes.powerIcon.innerHTML = icon(pwr.icon, 22, pwr.color);
+        nodes.powerName.textContent = pwr.short;
+      }
+      if (cache.powerPct !== pct) {
+        cache.powerPct = pct;
+        nodes.powerPct.textContent = `${pct}%`;
+        nodes.powerFill.style.width = `${pct}%`;
+        nodes.powerFill.classList.toggle('ready', pct >= 100);
+        nodes.btnUsePower.disabled = pct < 100;
+      }
     }
 
-    const ctrlStrip = el('hud-controls-strip');
     const showStrip = scr === 'PLAYING' && !uiPrefs.touchPad;
-    ctrlStrip.classList.toggle('hidden', !showStrip);
+    setToggle('stripHide', nodes.ctrlStrip, 'hidden', !showStrip);
     if (showStrip) {
       const c = engine.config.controls[0] || {};
-      const padName = getConnectedGamepadName();
-      ctrlStrip.innerHTML = `
-        <span><strong>${formatKeyCode(c.up)}/${formatKeyCode(c.left)}/${formatKeyCode(c.down)}/${formatKeyCode(c.right)}</strong> MOVER</span>
-        <span><strong>${formatKeyCode(c.kick)}</strong> PASE / MANTENER TIRO</span>
-        <span><strong>${formatKeyCode(c.dash)}</strong> DASH</span>
-        <span><strong>${formatKeyCode(c.slide)}</strong> BARRIDA</span>
-        <span><strong>${formatKeyCode(c.power)}</strong> PODER</span>
-        ${padName ? `<span class="px-badge px-badge-green">${icon('gamepad', 11, '#111')} MANDO</span>` : ''}
-      `;
+      const padName = getConnectedGamepadName() ? '1' : '0';
+      const dualArrows = (multiplayer.active || engine.config.p2Mode === 'OFF') ? '1' : '0';
+      const stripKey = `${c.up}|${c.left}|${c.down}|${c.right}|${c.kick}|${c.dash}|${c.power}|${padName}|${dualArrows}`;
+      if (cache.stripKey !== stripKey) {
+        cache.stripKey = stripKey;
+        const moveLabel = dualArrows === '1'
+          ? 'WASD / ↑↓←→'
+          : `${formatKeyCode(c.up)}/${formatKeyCode(c.left)}/${formatKeyCode(c.down)}/${formatKeyCode(c.right)}`;
+        nodes.ctrlStrip.innerHTML = `
+          <span><strong>${moveLabel}</strong> MOVER</span>
+          <span><strong>${formatKeyCode(c.kick)}</strong> PATEAR</span>
+          <span><strong>${formatKeyCode(c.dash)}</strong> DASH</span>
+          <span><strong>${formatKeyCode(c.power)}</strong> PODER</span>
+          ${padName === '1' ? `<span class="px-badge px-badge-green">${icon('gamepad', 11, '#111')} MANDO</span>` : ''}
+        `;
+      }
     }
   };
 
@@ -250,7 +336,7 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
   el('go-next-story').addEventListener('click', () => { sound.uiClick(); callbacks.onNextStory(); });
   el('go-back-hub').addEventListener('click', () => { sound.uiClick(); callbacks.onExitToHub(); });
 
-  // Virtual Touch Pad wiring
+  // Virtual Touch Pad wiring — instant 0ms kick on touch
   container.querySelectorAll('[data-pad-dir]').forEach(btn => {
     const dir = btn.dataset.padDir;
     const setDir = (pressed) => {
@@ -260,7 +346,7 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
       else engine.keysDown.delete(code);
       btn.classList.toggle('active', pressed);
       if (multiplayer.active && !multiplayer.isHost) {
-        multiplayer.sendInput(engine.config.controls[0], engine.keysDown);
+        multiplayer.sendInput(engine.config.controls[0], engine.keysDown, null, engine.gamepadInput);
       }
     };
     btn.addEventListener('pointerdown', (e) => { e.preventDefault(); setDir(true); });
@@ -271,21 +357,12 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
 
   container.querySelectorAll('[data-pad-act]').forEach(btn => {
     const act = btn.dataset.padAct;
-    let held = false;
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      held = true;
       btn.classList.add('active');
-      if (act === 'kick') callbacks.onKickChargeStart?.();
-      else callbacks.onTriggerLocalAction(act);
+      callbacks.onTriggerLocalAction(act);
     });
-    const clear = () => {
-      btn.classList.remove('active');
-      if (held && act === 'kick') {
-        callbacks.onKickChargeRelease?.();
-      }
-      held = false;
-    };
+    const clear = () => btn.classList.remove('active');
     btn.addEventListener('pointerup', clear);
     btn.addEventListener('pointercancel', clear);
     btn.addEventListener('pointerleave', clear);

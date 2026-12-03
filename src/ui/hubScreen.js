@@ -1,6 +1,7 @@
 import { resolveOutfitVisuals } from '../data/cosmetics.js';
 import { getPowerById } from '../data/powers.js';
 import { getStoryPhase, STORY_PHASES } from '../data/story.js';
+import { multiplayer } from '../services/multiplayer.js';
 import { profileStore } from '../services/profileStore.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
@@ -131,16 +132,16 @@ export function mountHubScreen(container, actions) {
               <div id="hub-card-online" class="px-panel mode-card mode-card-online" role="button" tabindex="0">
                 <div class="mode-card-top">
                   <div>
-                    <span class="px-badge px-badge-sky">COLYSEUS 10v10 + LAN</span>
+                    <span id="hub-live-online-badge" class="px-badge px-badge-sky">COLYSEUS 10v10 + LAN</span>
                     <h2 class="mode-card-title" style="margin-top:10px;">ONLINE &amp; LAN</h2>
                     <p class="mode-card-desc">
-                      Juega en salas <strong>Colyseus</strong>, <strong>Supabase Realtime</strong> o <strong>LAN Wi-Fi</strong> con link automático hasta 10 por equipo.
+                      Juega en salas <strong>Online 10v10</strong>, <strong>Sala Nube</strong> o <strong>LAN Wi-Fi</strong> con link de invitación y conteo en vivo.
                     </p>
                   </div>
                   ${icon('globe', 34, '#66d9e8')}
                 </div>
                 <div class="mode-card-footer">
-                  <span style="font-size:11px;color:#a5f3fc;">SERVIDORES EN VIVO · 30HZ</span>
+                  <span id="hub-live-online-sub" style="font-size:11px;color:#a5f3fc;">SERVIDORES EN VIVO</span>
                   <span class="px-btn px-btn-sky px-btn-sm">BUSCAR / CREAR SALA</span>
                 </div>
               </div>
@@ -231,11 +232,30 @@ export function mountHubScreen(container, actions) {
       sound.uiClick();
       actions.onOpenStory();
     });
+    updateLiveStatus();
+  };
+
+  const updateLiveStatus = () => {
+    const badge = container.querySelector('#hub-live-online-badge');
+    const sub = container.querySelector('#hub-live-online-sub');
+    if (!badge || !sub) return;
+    const rooms = multiplayer.publicServers || [];
+    const totalPlayers = rooms.reduce((sum, r) => sum + Number(r.playerCount || 0), 0);
+    if (rooms.length > 0) {
+      badge.className = 'px-badge px-badge-green';
+      badge.innerHTML = `<span class="live-dot"></span> ${totalPlayers} EN LINEA · ${rooms.length} SALA(S)`;
+      sub.textContent = `${rooms[0].name} (${rooms[0].playerCount}/${rooms[0].maxPlayers})`;
+    } else {
+      badge.className = 'px-badge px-badge-sky';
+      badge.textContent = multiplayer.colyseusOnline ? 'SERVIDOR 10v10 ACTIVO' : 'MODO NUBE + LAN LISTO';
+      sub.textContent = multiplayer.lanInfo?.suggestedClientUrls?.length ? 'WI-FI / LAN DETECTADO' : 'HASTA 10v10 SIN CONFIGURAR';
+    }
   };
 
   render();
   return {
     refresh: render,
+    updateLiveStatus,
     getHeroCanvas: () => heroCanvas
   };
 }

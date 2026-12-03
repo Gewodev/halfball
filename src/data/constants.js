@@ -184,7 +184,7 @@ export const GAME_MODES = [
 export const TARGET_SCORES = [3, 5, 7, 10];
 
 export const DEFAULT_CONTROLS = [
-  { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', kick: 'KeyF', dash: 'KeyG', slide: 'KeyH', power: 'KeyE' },
+  { up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', kick: 'Space', dash: 'ShiftLeft', slide: 'KeyQ', power: 'KeyE' },
   { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', kick: 'Enter', dash: 'ShiftRight', slide: 'ControlRight', power: 'KeyM' }
 ];
 
@@ -194,6 +194,7 @@ export function cloneDefaultControls() {
 
 export function formatKeyCode(code) {
   if (!code) return 'NONE';
+  if (code === 'Space') return 'ESPACIO';
   if (code.startsWith('Key')) return code.slice(3);
   if (code.startsWith('Digit')) return code.slice(5);
   if (code.startsWith('Numpad')) return 'NUM ' + code.slice(6);
@@ -202,8 +203,8 @@ export function formatKeyCode(code) {
   if (code === 'ArrowLeft') return '←';
   if (code === 'ArrowRight') return '→';
   if (code === 'ShiftRight') return 'R-SHIFT';
-  if (code === 'ShiftLeft') return 'L-SHIFT';
+  if (code === 'ShiftLeft') return 'SHIFT';
   if (code === 'ControlRight') return 'R-CTRL';
-  if (code === 'ControlLeft') return 'L-CTRL';
+  if (code === 'ControlLeft') return 'CTRL';
   return code.toUpperCase();
 }

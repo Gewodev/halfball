@@ -2,6 +2,17 @@ import { PHYSICS, PITCH_PRESETS, TEAM_PALETTE } from '../data/constants.js';
 import { resolveOutfitVisuals, STADIUM_THEMES } from '../data/cosmetics.js';
 import { getPowerById } from '../data/powers.js';
 
+let authBackdropCache = { canvas: null, key: '' };
+let stadiumStaticCache = { canvas: null, key: '' };
+
+function createOffscreenCanvas(width, height) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  return c;
+}
+
 function resizeCanvasToViewport(canvas) {
   const w = Math.max(320, window.innerWidth);
   const h = Math.max(240, window.innerHeight);
@@ -176,32 +187,44 @@ export function renderAuthBackdrop(canvas, timeSec) {
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
 
-  // Sky + Stadium Roof
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, '#0b1024');
-  grad.addColorStop(0.45, '#192347');
-  grad.addColorStop(0.45, '#1f6e38');
-  grad.addColorStop(1, '#144c26');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-
-  // Pixel Grass Stripes on lower half
   const horizonY = Math.round(h * 0.45);
-  const stripeW = 48;
-  for (let x = 0; x < w; x += stripeW) {
-    if ((Math.floor(x / stripeW)) % 2 === 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.04)';
-      ctx.fillRect(x, horizonY, stripeW, h - horizonY);
+  const bgKey = `${w}x${h}`;
+  if (!authBackdropCache.canvas || authBackdropCache.key !== bgKey) {
+    const off = createOffscreenCanvas(w, h);
+    if (off) {
+      const octx = off.getContext('2d');
+      octx.imageSmoothingEnabled = false;
+      const grad = octx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#0b1024');
+      grad.addColorStop(0.45, '#192347');
+      grad.addColorStop(0.45, '#1f6e38');
+      grad.addColorStop(1, '#144c26');
+      octx.fillStyle = grad;
+      octx.fillRect(0, 0, w, h);
+
+      const stripeW = 48;
+      octx.fillStyle = 'rgba(255,255,255,0.04)';
+      for (let x = 0; x < w; x += stripeW * 2) {
+        octx.fillRect(x, horizonY, stripeW, h - horizonY);
+      }
+
+      octx.strokeStyle = 'rgba(255,255,255,0.55)';
+      octx.lineWidth = 4;
+      octx.beginPath();
+      octx.moveTo(0, horizonY);
+      octx.lineTo(w, horizonY);
+      octx.stroke();
+
+      authBackdropCache = { canvas: off, key: bgKey };
     }
   }
 
-  // Stadium pitch lines in perspective
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(0, horizonY);
-  ctx.lineTo(w, horizonY);
-  ctx.stroke();
+  if (authBackdropCache.canvas) {
+    ctx.drawImage(authBackdropCache.canvas, 0, 0);
+  } else {
+    ctx.fillStyle = '#0b1024';
+    ctx.fillRect(0, 0, w, h);
+  }
 
   const ballX = Math.round(w * 0.25);
   const ballY = Math.round(h * 0.67 + Math.sin(timeSec * 2.2) * 14);
@@ -228,7 +251,7 @@ export function renderAuthBackdrop(canvas, timeSec) {
   drawPixelSoccerBall(ctx, ballX, ballY, Math.min(w, h) * 0.11, timeSec * 1.4, 0, 1);
 
   // Floating stadium sparks
-  for (let i = 0; i < 28; i++) {
+  for (let i = 0; i < 18; i++) {
     const sx = ((i * 97 + timeSec * 24) % (w + 40)) - 20;
     const sy = ((i * 53 - timeSec * 18) % h + h) % h;
     ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 224, 102, 0.38)' : 'rgba(102, 217, 232, 0.28)';
@@ -319,76 +342,95 @@ export function renderGameFrame(canvas, engine, timeSec) {
     ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
   }
 
-  // 1. Stadium Outer Concrete + Animated Pixel Crowd Bleachers
-  ctx.fillStyle = '#151829';
-  ctx.fillRect(-160, -120, pitch.canvasW + 320, pitch.canvasH + 240);
-
-  // Bleacher tiers (Top & Bottom)
-  ctx.fillStyle = theme.stands || '#252940';
-  ctx.fillRect(0, 0, pitch.canvasW, pitch.top - 10);
-  ctx.fillRect(0, pitch.bottom + 10, pitch.canvasW, pitch.canvasH - pitch.bottom);
-
-  // Animated pixel spectators in top stands
+  // 1-3. Cached Static Stadium + Pitch Layer (1 GPU blit per frame for high FPS)
   const team1Col = (TEAM_PALETTE[engine.config.team1ColorIndex] || TEAM_PALETTE[0]).primary;
   const team2Col = (TEAM_PALETTE[engine.config.team2ColorIndex] || TEAM_PALETTE[1]).primary;
-  const jumpAmp = state.crowdExcitement > 0.3 ? 4 : 1;
-  for (let x = 24; x < pitch.canvasW - 24; x += 18) {
-    for (let row = 0; row < 2; row++) {
-      const jump = Math.round(Math.abs(Math.sin(timeSec * (4 + state.crowdExcitement * 8) + x + row)) * jumpAmp);
-      const sy = 16 + row * 18 - jump;
-      ctx.fillStyle = (x + row) % 3 === 0 ? team1Col : ((x + row) % 3 === 1 ? team2Col : '#f3dfb8');
-      ctx.fillRect(x, sy, 8, 9);
-      ctx.fillStyle = '#ffd8b1';
-      ctx.fillRect(x + 2, sy - 4, 4, 4);
+  const cacheKey = `${pitch.id}:${theme.adText || 'DEFAULT'}:${team1Col}:${team2Col}:${theme.nightGlow ? 1 : 0}`;
+  const padX = 160;
+  const padY = 120;
+
+  if (!stadiumStaticCache.canvas || stadiumStaticCache.key !== cacheKey) {
+    const off = createOffscreenCanvas(pitch.canvasW + padX * 2, pitch.canvasH + padY * 2);
+    if (off) {
+      const octx = off.getContext('2d');
+      octx.imageSmoothingEnabled = false;
+      octx.translate(padX, padY);
+
+      octx.fillStyle = '#151829';
+      octx.fillRect(-padX, -padY, pitch.canvasW + padX * 2, pitch.canvasH + padY * 2);
+
+      octx.fillStyle = theme.stands || '#252940';
+      octx.fillRect(0, 0, pitch.canvasW, pitch.top - 10);
+      octx.fillRect(0, pitch.bottom + 10, pitch.canvasW, pitch.canvasH - pitch.bottom);
+
+      for (let x = 24; x < pitch.canvasW - 24; x += 22) {
+        for (let row = 0; row < 2; row++) {
+          const sy = 16 + row * 18;
+          octx.fillStyle = (x + row) % 3 === 0 ? team1Col : ((x + row) % 3 === 1 ? team2Col : '#f3dfb8');
+          octx.fillRect(x, sy, 8, 9);
+          octx.fillStyle = '#ffd8b1';
+          octx.fillRect(x + 2, sy - 4, 4, 4);
+        }
+      }
+
+      octx.fillStyle = '#0f172a';
+      octx.fillRect(pitch.left, pitch.top - 16, pitch.right - pitch.left, 12);
+      octx.fillStyle = '#ffd166';
+      octx.font = 'bold 9px "Courier New", monospace';
+      octx.textAlign = 'center';
+      for (let bx = pitch.left + 120; bx < pitch.right - 60; bx += 260) {
+        octx.fillText(theme.adText || 'HALFBALL ONLINE', bx, pitch.top - 7);
+      }
+
+      octx.fillStyle = theme.border || '#1d5e2a';
+      octx.fillRect(pitch.left - 18, pitch.top - 6, (pitch.right - pitch.left) + 36, (pitch.bottom - pitch.top) + 12);
+
+      const pitchW = pitch.right - pitch.left;
+      const pitchH = pitch.bottom - pitch.top;
+      const stripeCount = pitch.id === 'MEGA' ? 14 : (pitch.isBig ? 12 : 10);
+      const stripeW = pitchW / stripeCount;
+      for (let i = 0; i < stripeCount; i++) {
+        octx.fillStyle = i % 2 === 0 ? theme.turfA : theme.turfB;
+        octx.fillRect(pitch.left + i * stripeW, pitch.top, stripeW + 1, pitchH);
+      }
+
+      octx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+      octx.lineWidth = 3;
+      octx.strokeRect(pitch.left, pitch.top, pitchW, pitchH);
+
+      octx.beginPath();
+      octx.moveTo(pitch.centerX, pitch.top);
+      octx.lineTo(pitch.centerX, pitch.bottom);
+      octx.stroke();
+
+      octx.beginPath();
+      octx.arc(pitch.centerX, pitch.centerY, pitch.centerRadius, 0, Math.PI * 2);
+      octx.stroke();
+
+      octx.fillStyle = '#ffffff';
+      octx.fillRect(pitch.centerX - 3, pitch.centerY - 3, 6, 6);
+
+      octx.strokeRect(pitch.left, pitch.centerY - pitch.penaltyHeight / 2, pitch.penaltyWidth, pitch.penaltyHeight);
+      octx.strokeRect(pitch.right - pitch.penaltyWidth, pitch.centerY - pitch.penaltyHeight / 2, pitch.penaltyWidth, pitch.penaltyHeight);
+      octx.strokeRect(pitch.left, pitch.centerY - pitch.gkBoxHeight / 2, pitch.gkBoxWidth, pitch.gkBoxHeight);
+      octx.strokeRect(pitch.right - pitch.gkBoxWidth, pitch.centerY - pitch.gkBoxHeight / 2, pitch.gkBoxWidth, pitch.gkBoxHeight);
+
+      stadiumStaticCache = { canvas: off, key: cacheKey };
     }
   }
 
-  // Ad boards along top touchline
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(pitch.left, pitch.top - 16, pitch.right - pitch.left, 12);
-  ctx.fillStyle = '#f5c26b';
-  ctx.font = 'bold 9px "Courier New", monospace';
-  ctx.textAlign = 'center';
-  for (let bx = pitch.left + 120; bx < pitch.right - 60; bx += 260) {
-    ctx.fillText(theme.adText || 'HALFBALL ONLINE', bx, pitch.top - 7);
+  if (stadiumStaticCache.canvas) {
+    ctx.drawImage(stadiumStaticCache.canvas, -padX, -padY);
   }
 
-  // 2. Grass Turf Stripes
-  ctx.fillStyle = theme.border || '#1d5e2a';
-  ctx.fillRect(pitch.left - 18, pitch.top - 6, (pitch.right - pitch.left) + 36, (pitch.bottom - pitch.top) + 12);
-
-  const pitchW = pitch.right - pitch.left;
-  const pitchH = pitch.bottom - pitch.top;
-  const stripeCount = pitch.id === 'MEGA' ? 14 : (pitch.isBig ? 12 : 10);
-  const stripeW = pitchW / stripeCount;
-  for (let i = 0; i < stripeCount; i++) {
-    ctx.fillStyle = i % 2 === 0 ? theme.turfA : theme.turfB;
-    ctx.fillRect(pitch.left + i * stripeW, pitch.top, stripeW + 1, pitchH);
+  // Cheer flash over stands only on high excitement / goal celebrations
+  if (state.crowdExcitement > 0.35) {
+    ctx.fillStyle = 'rgba(255, 224, 102, 0.25)';
+    for (let x = 24; x < pitch.canvasW - 24; x += 44) {
+      const jump = Math.round(Math.abs(Math.sin(timeSec * 10 + x)) * 4);
+      ctx.fillRect(x, 12 - jump, 8, 4);
+    }
   }
-
-  // 3. Crisp Pitch Lines
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(pitch.left, pitch.top, pitchW, pitchH);
-
-  // Center line & circle
-  ctx.beginPath();
-  ctx.moveTo(pitch.centerX, pitch.top);
-  ctx.lineTo(pitch.centerX, pitch.bottom);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(pitch.centerX, pitch.centerY, pitch.centerRadius, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(pitch.centerX - 3, pitch.centerY - 3, 6, 6);
-
-  // Penalty & GK boxes
-  ctx.strokeRect(pitch.left, pitch.centerY - pitch.penaltyHeight / 2, pitch.penaltyWidth, pitch.penaltyHeight);
-  ctx.strokeRect(pitch.right - pitch.penaltyWidth, pitch.centerY - pitch.penaltyHeight / 2, pitch.penaltyWidth, pitch.penaltyHeight);
-  ctx.strokeRect(pitch.left, pitch.centerY - pitch.gkBoxHeight / 2, pitch.gkBoxWidth, pitch.gkBoxHeight);
-  ctx.strokeRect(pitch.right - pitch.gkBoxWidth, pitch.centerY - pitch.gkBoxHeight / 2, pitch.gkBoxWidth, pitch.gkBoxHeight);
 
   // Corner flags
   const flagWave = Math.sin(timeSec * 7) * 2;

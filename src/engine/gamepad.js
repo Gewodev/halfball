@@ -74,16 +74,13 @@ export function pollGamepad(engine, multiplayer, { onKickoff, onTogglePause } = 
   );
 
   const justPressed = (idx) => Boolean(activePad.buttons?.[idx]?.pressed) && !prevButtons[idx];
-  const justReleased = (idx) => !activePad.buttons?.[idx]?.pressed && prevButtons[idx];
 
   const sendOrTrigger = (action) => {
     if (engine.state.screen !== 'PLAYING') return;
     if (isRemoteClient) {
       multiplayer.sendInput(engine.config.controls[0], engine.keysDown, action, engine.gamepadInput);
     } else if (localPlayer) {
-      if (action === 'kick_start') engine.startKickCharge(localPlayer);
-      else if (action === 'kick_release') engine.releaseKickCharge(localPlayer);
-      else engine.triggerAction(localPlayer, action);
+      engine.triggerAction(localPlayer, action);
     }
   };
 
@@ -93,9 +90,7 @@ export function pollGamepad(engine, multiplayer, { onKickoff, onTogglePause } = 
 
   if (justPressed(0)) {
     if (engine.state.screen === 'KICKOFF') onKickoff?.();
-    else sendOrTrigger('kick_start');
-  } else if (justReleased(0)) {
-    sendOrTrigger('kick_release');
+    else sendOrTrigger('kick');
   }
 
   if (justPressed(1)) sendOrTrigger('dash');

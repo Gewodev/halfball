@@ -1,7 +1,6 @@
 /**
  * Instant Local LAN Channel using BroadcastChannel API.
- * Allows local multiplayer rooms across browser tabs/windows without requiring external servers,
- * complementing Firebase RTDB Online/Network servers.
+ * Low-latency local multiplayer across browser tabs/windows without external servers.
  */
 const CHANNEL_NAME = 'halfball-lan-v2';
 

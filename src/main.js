@@ -260,6 +260,10 @@ multiplayer.attachEngineHooks({
   onRemoteSnapshot: (snap, players) => engine.applySnapshot(snap, players)
 });
 
+multiplayer.onChange(() => {
+  if (appView === 'HUB') hubCtrl?.updateLiveStatus?.();
+});
+
 authCtrl = mountAuthScreen(authContainer, {
   onAuthenticated: () => setAppView('HUB')
 });
@@ -335,22 +339,29 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (!engine.keysDown.has(e.code) && engine.state.screen === 'PLAYING') {
+    const singleHuman = multiplayer.active || engine.config.p2Mode === 'OFF';
     if (multiplayer.active && !multiplayer.isHost) {
       const c = engine.config.controls[0];
       let act = null;
-      if (e.code === c.kick) act = 'kick_start';
-      if (e.code === c.dash) act = 'dash';
-      if (e.code === c.slide) act = 'slide';
-      if (e.code === c.power) act = 'power';
+      if (e.code === c.kick || e.code === 'KeyJ') act = 'kick';
+      if (e.code === c.dash || e.code === 'KeyK') act = 'dash';
+      if (e.code === c.slide || e.code === 'KeyX') act = 'slide';
+      if (e.code === c.power || e.code === 'KeyL') act = 'power';
       if (act) multiplayer.sendInput(c, engine.keysDown, act, engine.gamepadInput);
     } else {
       for (const p of engine.state.players) {
         if (p.isBot || !p.controls) continue;
         if (multiplayer.active && p.onlineSlot !== multiplayer.localSlot) continue;
-        if (e.code === p.controls.kick) engine.startKickCharge(p);
-        else if (e.code === p.controls.dash) engine.triggerAction(p, 'dash');
-        else if (e.code === p.controls.slide) engine.triggerAction(p, 'slide');
-        else if (e.code === p.controls.power) engine.triggerAction(p, 'power');
+        const allowExtra = singleHuman && (p.index === 0 || multiplayer.active);
+        if (e.code === p.controls.kick || (allowExtra && e.code === 'KeyJ')) {
+          engine.triggerAction(p, 'kick');
+        } else if (e.code === p.controls.dash || (allowExtra && e.code === 'KeyK')) {
+          engine.triggerAction(p, 'dash');
+        } else if (e.code === p.controls.slide || (allowExtra && e.code === 'KeyX')) {
+          engine.triggerAction(p, 'slide');
+        } else if (e.code === p.controls.power || (allowExtra && e.code === 'KeyL')) {
+          engine.triggerAction(p, 'power');
+        }
       }
     }
   }
@@ -366,15 +377,7 @@ window.addEventListener('keyup', (e) => {
   if (appView !== 'MATCH') return;
 
   if (multiplayer.active && !multiplayer.isHost) {
-    const c = engine.config.controls[0];
-    const act = e.code === c.kick && engine.state.screen === 'PLAYING' ? 'kick_release' : null;
-    multiplayer.sendInput(c, engine.keysDown, act, engine.gamepadInput);
-  } else {
-    for (const p of engine.state.players) {
-      if (p.isBot || !p.controls) continue;
-      if (multiplayer.active && p.onlineSlot !== multiplayer.localSlot) continue;
-      if (e.code === p.controls.kick) engine.releaseKickCharge(p);
-    }
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown, null, engine.gamepadInput);
   }
 });
 
@@ -384,14 +387,15 @@ window.addEventListener('blur', () => {
     if (p.kickCharging) engine.releaseKickCharge(p);
   }
   if (multiplayer.active && !multiplayer.isHost && appView === 'MATCH') {
-    multiplayer.sendInput(engine.config.controls[0], engine.keysDown, 'kick_release', engine.gamepadInput);
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown, null, engine.gamepadInput);
   }
 });
 
 let lastTs = 0;
+let lastMenuRenderTs = 0;
 function loop(ts) {
   if (!lastTs) lastTs = ts;
-  const dt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
+  const dt = Math.min(0.033, Math.max(0, (ts - lastTs) / 1000));
   lastTs = ts;
   const timeSec = ts / 1000;
 
@@ -416,7 +420,7 @@ function loop(ts) {
       }
     });
     if (multiplayer.active && !multiplayer.isHost) {
-      engine.interpolate(dt);
+      engine.interpolate(dt, multiplayer);
     } else {
       engine.update(dt, multiplayer);
     }
@@ -424,7 +428,8 @@ function loop(ts) {
     if (multiplayer.active && multiplayer.isHost) {
       multiplayer.publishSnapshot(ts, engine);
     }
-  } else {
+  } else if (ts - lastMenuRenderTs >= 32) {
+    lastMenuRenderTs = ts;
     renderAuthBackdrop(mainCanvas, timeSec);
     if (appView === 'HUB' && profileStore.activeProfile) {
       const heroCanvas = hubCtrl?.getHeroCanvas();

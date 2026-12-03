@@ -1,9 +1,14 @@
 import { TEAM_PALETTE } from '../data/constants.js';
 import { sound } from '../services/sound.js';
 
+const MAX_PARTICLES = 140;
+const MAX_CONFETTI = 150;
+
 export function spawnBurstParticles(state, config, x, y, color, count = 10, maxSpeed = 140) {
   if (!config.specialEffects) return;
-  for (let i = 0; i < count; i++) {
+  const available = Math.max(0, MAX_PARTICLES - state.particles.length);
+  const spawnCount = Math.min(count, available);
+  for (let i = 0; i < spawnCount; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 25 + Math.random() * maxSpeed;
     const life = 0.25 + Math.random() * 0.3;
@@ -36,7 +41,8 @@ export function spawnShockwaveRing(state, config, x, y, color, maxRadius = 165) 
 export function spawnGoalConfetti(state, config, pitch, count = 120) {
   if (!config.specialEffects) return;
   const colors = ['#ffd43b', '#ff6b6b', '#4dabf7', '#51cf66', '#cc5de8', '#22b8cf', '#ffffff'];
-  for (let i = 0; i < count; i++) {
+  const spawnCount = Math.min(count, Math.max(0, MAX_CONFETTI - state.confetti.length));
+  for (let i = 0; i < spawnCount; i++) {
     state.confetti.push({
       x: Math.random() * pitch.canvasW,
       y: -20 - Math.random() * 220,

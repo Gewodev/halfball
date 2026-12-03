@@ -157,7 +157,7 @@ class MultiplayerManager {
       lanChannel.send({ type: 'ANNOUNCE_ROOM', room: this.buildLanRoomMeta() });
     } else if (msg.type === 'ANNOUNCE_ROOM' || msg.type === 'CLOSE_ROOM') {
       this.publicServers = lanChannel.getActiveRooms();
-      this.emit();
+      if (!this.active) this.emit();
     } else if (msg.type === 'JOIN_REQ' && this.active && this.isHost && msg.code === this.roomCode) {
       if (this.roomStatus !== 'lobby') return;
       let slot = -1;
@@ -212,7 +212,8 @@ class MultiplayerManager {
         this.engineHooks?.onRemoteAction?.(msg.slot, msg.action);
       }
     } else if (msg.type === 'SNAPSHOT' && this.active && !this.isHost && msg.code === this.roomCode) {
-      this.latencyMs = Math.max(1, Date.now() - (msg.ts || Date.now()));
+      const rawLat = Math.max(1, Date.now() - (msg.ts || Date.now()));
+      this.latencyMs = this.latencyMs ? Math.round(this.latencyMs * 0.7 + rawLat * 0.3) : rawLat;
       this.engineHooks?.onRemoteSnapshot?.(msg.snap, this.players);
     }
   }
@@ -645,11 +646,13 @@ class MultiplayerManager {
     let x = 0;
     let y = 0;
     if (controls) {
-      if (keysDown.has(controls.left)) x--;
-      if (keysDown.has(controls.right)) x++;
-      if (keysDown.has(controls.up)) y--;
-      if (keysDown.has(controls.down)) y++;
+      if (keysDown.has(controls.left) || keysDown.has('ArrowLeft')) x -= 1;
+      if (keysDown.has(controls.right) || keysDown.has('ArrowRight')) x += 1;
+      if (keysDown.has(controls.up) || keysDown.has('ArrowUp')) y -= 1;
+      if (keysDown.has(controls.down) || keysDown.has('ArrowDown')) y += 1;
     }
+    x = Math.max(-1, Math.min(1, x));
+    y = Math.max(-1, Math.min(1, y));
     if (x === 0 && y === 0 && analogVec?.active) {
       x = analogVec.x;
       y = analogVec.y;
@@ -663,8 +666,8 @@ class MultiplayerManager {
     y = Math.round(y * 100) / 100;
     const dirKey = `${x},${y}`;
     const now = performance.now();
-    if (!action && dirKey === this.lastInputDir && now - this.lastInputSentAt < 28) return;
-    if (!action && now - this.lastInputSentAt < 28 && dirKey !== '0,0') return;
+    // Never throttle direction changes or discrete actions; only deduplicate unchanged direction heartbeats.
+    if (!action && dirKey === this.lastInputDir && now - this.lastInputSentAt < 25) return;
     this.lastInputDir = dirKey;
     this.lastInputSentAt = now;
 
@@ -685,7 +688,8 @@ class MultiplayerManager {
   }
 
   publishSnapshot(timestamp, engine) {
-    if (!this.active || !this.isHost || timestamp - this.lastSnapshotAt < 33) return;
+    const minInterval = this.transport === 'lan' ? 15 : (this.transport === 'colyseus' ? 22 : 34);
+    if (!this.active || !this.isHost || timestamp - this.lastSnapshotAt < minInterval) return;
     this.lastSnapshotAt = timestamp;
     const snap = engine.serializeSnapshot(Date.now());
 
