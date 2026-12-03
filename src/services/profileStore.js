@@ -48,10 +48,18 @@ class ProfileStore {
   }
 
   async register({ username, email, password }) {
-    const profile = await databaseManager.active.register({ username, email, password });
-    this.activeProfile = normalizeProfile(profile, profile.id);
+    const res = await databaseManager.active.register({ username, email, password });
+    if (res?.requiresEmailVerification) {
+      return { requiresEmailVerification: true, email: res.email, profile: null };
+    }
+    const rawProfile = res?.profile || res;
+    this.activeProfile = normalizeProfile(rawProfile, rawProfile.id);
     await this.commitProfile();
-    return this.activeProfile;
+    return {
+      requiresEmailVerification: false,
+      email: this.activeProfile.email,
+      profile: this.activeProfile
+    };
   }
 
   async login({ email, password }) {
@@ -59,6 +67,26 @@ class ProfileStore {
     this.activeProfile = normalizeProfile(profile, profile.id);
     await this.commitProfile();
     return this.activeProfile;
+  }
+
+  async resendVerificationEmail(email) {
+    return databaseManager.active.resendVerificationEmail(email || this.activeProfile?.email || '');
+  }
+
+  async sendPasswordReset(email) {
+    return databaseManager.active.sendPasswordReset(email || this.activeProfile?.email || '');
+  }
+
+  async changePassword(newPassword) {
+    if (databaseManager.isSupabaseActive) {
+      return databaseManager.supabase.updatePassword(newPassword);
+    }
+    if (!this.activeProfile?.id) throw new Error('Inicia sesión para cambiar tu contraseña.');
+    return databaseManager.local.updatePassword(this.activeProfile.id, newPassword);
+  }
+
+  onPasswordRecovery(cb) {
+    return databaseManager.supabase.onPasswordRecovery(cb);
   }
 
   async loginWithGoogle(preferredName = '') {

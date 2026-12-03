@@ -1,5 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
-import { createDefaultProfile, normalizeProfile } from './localAdapter.js';
+import {
+  createDefaultProfile,
+  evaluatePasswordStrength,
+  normalizeProfile,
+  validateEmail,
+  validateUsername
+} from './localAdapter.js';
 import { isValidSupabaseConfig } from './config.js';
 
 export class SupabaseDatabaseAdapter {
@@ -7,9 +13,26 @@ export class SupabaseDatabaseAdapter {
     this.name = 'supabase';
     this.client = null;
     this.ready = false;
+    this.recoveryListeners = new Set();
+    this._authSub = null;
+  }
+
+  onPasswordRecovery(cb) {
+    this.recoveryListeners.add(cb);
+    return () => this.recoveryListeners.delete(cb);
+  }
+
+  getEmailRedirectUrl() {
+    if (typeof window !== 'undefined' && window.location) {
+      return `${window.location.origin}${window.location.pathname}`;
+    }
+    return undefined;
   }
 
   async init(cfg) {
+    this._authSub?.unsubscribe?.();
+    this._authSub = null;
+
     if (!isValidSupabaseConfig(cfg)) {
       this.client = null;
       this.ready = false;
@@ -25,6 +48,12 @@ export class SupabaseDatabaseAdapter {
         params: { eventsPerSecond: 30 }
       }
     });
+    const { data: subData } = this.client.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        this.recoveryListeners.forEach(fn => fn());
+      }
+    });
+    this._authSub = subData?.subscription || null;
     this.ready = true;
     return { ok: true, provider: 'supabase' };
   }
@@ -57,13 +86,16 @@ export class SupabaseDatabaseAdapter {
     const starsMap = {};
     (storyRows || []).forEach(r => { starsMap[String(r.phase_id)] = r.stars; });
 
+    const emailVerified = Boolean(authUser.email_confirmed_at);
+
     if (!row) {
       const fresh = createDefaultProfile({
         id: uid,
-        username: preferredUsername || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'JUGADOR',
+        username: preferredUsername || authUser.user_metadata?.username || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'JUGADOR',
         email: authUser.email || '',
-        authProvider: authUser.app_metadata?.provider === 'google' ? 'google' : 'supabase-email',
-        googleLinked: authUser.app_metadata?.provider === 'google'
+        authProvider: 'supabase-email',
+        googleLinked: false,
+        emailVerified
       });
       await this.saveProfile(fresh);
       return fresh;
@@ -73,7 +105,9 @@ export class SupabaseDatabaseAdapter {
       id: row.id,
       username: row.username,
       email: row.email || authUser.email || '',
-      googleLinked: Boolean(row.google_linked || authUser.app_metadata?.provider === 'google'),
+      authProvider: 'supabase-email',
+      googleLinked: Boolean(row.google_linked),
+      emailVerified,
       coins: row.coins,
       xp: row.xp,
       level: row.level,
@@ -94,28 +128,99 @@ export class SupabaseDatabaseAdapter {
 
   async register({ username, email, password }) {
     if (!this.ready || !this.client) throw new Error('Supabase no conectado.');
-    const cleanName = (username || '').trim().toUpperCase();
-    const cleanEmail = (email || '').trim().toLowerCase();
-    if (cleanName.length < 2) throw new Error('Username mínimo de 2 caracteres.');
+    const uCheck = validateUsername(username);
+    if (!uCheck.valid) throw new Error(uCheck.error);
+    const eCheck = validateEmail(email);
+    if (!eCheck.valid) throw new Error(eCheck.error);
+    const pwCheck = evaluatePasswordStrength(password);
+    if (!pwCheck.valid) throw new Error('La contraseña debe tener al menos 8 caracteres e incluir letras y números.');
 
     const { data, error } = await this.client.auth.signUp({
-      email: cleanEmail,
+      email: eCheck.clean,
       password,
-      options: { data: { username: cleanName } }
+      options: {
+        data: { username: uCheck.clean },
+        emailRedirectTo: this.getEmailRedirectUrl()
+      }
     });
-    if (error) throw new Error(error.message);
-    if (!data.user) throw new Error('Confirma tu correo en Supabase para continuar.');
-    return this.fetchOrCreateProfile(data.user, cleanName);
+    if (error) {
+      if (/already registered/i.test(error.message)) {
+        throw new Error('Ese correo ya está registrado. Inicia sesión o recupera tu contraseña.');
+      }
+      throw new Error(error.message);
+    }
+    if (!data?.user) throw new Error('No se pudo crear la cuenta en Supabase.');
+    if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new Error('Ese correo ya está registrado. Inicia sesión o recupera tu contraseña.');
+    }
+    if (!data.session) {
+      return { requiresEmailVerification: true, email: eCheck.clean, profile: null };
+    }
+    const profile = await this.fetchOrCreateProfile(data.user, uCheck.clean);
+    return { requiresEmailVerification: false, email: eCheck.clean, profile };
   }
 
   async login({ email, password }) {
     if (!this.ready || !this.client) throw new Error('Supabase no conectado.');
+    const eCheck = validateEmail(email);
+    if (!eCheck.valid) throw new Error(eCheck.error);
+    if (!password) throw new Error('Ingresa tu contraseña.');
+
     const { data, error } = await this.client.auth.signInWithPassword({
-      email: (email || '').trim().toLowerCase(),
+      email: eCheck.clean,
       password
     });
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (/Email not confirmed/i.test(error.message)) {
+        const err = new Error('Tu correo aún no está verificado. Revisa tu bandeja o pulsa Reenviar verificación.');
+        err.code = 'EMAIL_NOT_CONFIRMED';
+        throw err;
+      }
+      if (/Invalid login credentials/i.test(error.message)) {
+        throw new Error('Correo o contraseña incorrectos.');
+      }
+      throw new Error(error.message);
+    }
     return this.fetchOrCreateProfile(data.user);
+  }
+
+  async resendVerificationEmail(email) {
+    if (!this.ready || !this.client) throw new Error('Supabase no conectado.');
+    const eCheck = validateEmail(email);
+    if (!eCheck.valid) throw new Error(eCheck.error);
+    const { error } = await this.client.auth.resend({
+      type: 'signup',
+      email: eCheck.clean,
+      options: { emailRedirectTo: this.getEmailRedirectUrl() }
+    });
+    if (error) throw new Error(error.message);
+    return {
+      ok: true,
+      message: `Correo de verificación reenviado a ${eCheck.clean}. Revisa spam si no llega en 1 minuto.`
+    };
+  }
+
+  async sendPasswordReset(email) {
+    if (!this.ready || !this.client) throw new Error('Supabase no conectado.');
+    const eCheck = validateEmail(email);
+    if (!eCheck.valid) throw new Error(eCheck.error);
+    const { error } = await this.client.auth.resetPasswordForEmail(eCheck.clean, {
+      redirectTo: this.getEmailRedirectUrl()
+    });
+    if (error) throw new Error(error.message);
+    return {
+      ok: true,
+      message: `Enlace de recuperación enviado a ${eCheck.clean}. Ábrelo para definir tu nueva contraseña.`
+    };
+  }
+
+  async updatePassword(newPassword) {
+    if (!this.ready || !this.client) throw new Error('Supabase no conectado.');
+    const pwCheck = evaluatePasswordStrength(newPassword);
+    if (!pwCheck.valid) throw new Error('La nueva contraseña debe tener al menos 8 caracteres, letra y número.');
+    const { error } = await this.client.auth.updateUser({ password: newPassword });
+    if (error) throw new Error(error.message);
+    return { ok: true };
   }
 
   async loginWithGoogle() {
@@ -163,7 +268,12 @@ export class SupabaseDatabaseAdapter {
       story_highest_unlocked: profile.story?.highestUnlocked || 1,
       updated_at: new Date().toISOString()
     }, { onConflict: 'id' });
-    if (error) console.warn('Supabase profile upsert warning:', error.message);
+    if (error) {
+      console.warn(
+        'Supabase profile upsert warning:',
+        error.code === '23505' ? 'Username ya está en uso en Supabase.' : error.message
+      );
+    }
 
     // Sync story stars
     const starsEntries = Object.entries(profile.story?.stars || {});

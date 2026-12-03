@@ -3,6 +3,7 @@ import './styles/layout.css';
 import './styles/components.css';
 
 import { getStoryPhase, STORY_PHASES } from './data/story.js';
+import { pollGamepad } from './engine/gamepad.js';
 import { GameEngine } from './engine/simulation.js';
 import { renderAuthBackdrop, renderGameFrame, renderHeroPreview } from './engine/renderer.js';
 import { databaseManager } from './services/db/index.js';
@@ -96,13 +97,37 @@ function setAppView(next) {
 function triggerLocalAction(action) {
   if (appView !== 'MATCH' || engine.state.screen !== 'PLAYING') return;
   if (multiplayer.active && !multiplayer.isHost) {
-    multiplayer.sendInput(engine.config.controls[0], engine.keysDown, action);
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown, action, engine.gamepadInput);
     return;
   }
   const localP = engine.state.players.find(p =>
     !p.isBot && (multiplayer.active ? p.onlineSlot === multiplayer.localSlot : p.index === 0)
   );
   if (localP) engine.triggerAction(localP, action);
+}
+
+function triggerLocalKickStart() {
+  if (appView !== 'MATCH' || engine.state.screen !== 'PLAYING') return;
+  if (multiplayer.active && !multiplayer.isHost) {
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown, 'kick_start', engine.gamepadInput);
+    return;
+  }
+  const localP = engine.state.players.find(p =>
+    !p.isBot && (multiplayer.active ? p.onlineSlot === multiplayer.localSlot : p.index === 0)
+  );
+  if (localP) engine.startKickCharge(localP);
+}
+
+function triggerLocalKickRelease() {
+  if (appView !== 'MATCH') return;
+  if (multiplayer.active && !multiplayer.isHost) {
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown, 'kick_release', engine.gamepadInput);
+    return;
+  }
+  const localP = engine.state.players.find(p =>
+    !p.isBot && (multiplayer.active ? p.onlineSlot === multiplayer.localSlot : p.index === 0)
+  );
+  if (localP) engine.releaseKickCharge(localP);
 }
 
 function startStoryPhase(phase) {
@@ -142,6 +167,8 @@ hudCtrl = mountHud(hudContainer, engine, uiPrefs, {
     }
   },
   onTriggerLocalAction: triggerLocalAction,
+  onKickChargeStart: triggerLocalKickStart,
+  onKickChargeRelease: triggerLocalKickRelease,
   onRestart: () => {
     if (multiplayer.active) {
       if (!multiplayer.isHost) return;
@@ -171,8 +198,10 @@ multiplayer.attachEngineHooks({
       return;
     }
     const player = engine.state.players.find(p => p.onlineSlot === slot);
-    if (player && !player.isBot && ['kick', 'dash', 'slide', 'power'].includes(action)) {
-      engine.triggerAction(player, action);
+    if (player && !player.isBot) {
+      if (action === 'kick_start') engine.startKickCharge(player);
+      else if (action === 'kick_release') engine.releaseKickCharge(player);
+      else if (['kick', 'dash', 'slide', 'power'].includes(action)) engine.triggerAction(player, action);
     }
   },
   onRemoteSnapshot: (snap, players) => engine.applySnapshot(snap, players)
@@ -251,42 +280,53 @@ window.addEventListener('keydown', (e) => {
     if (multiplayer.active && !multiplayer.isHost) {
       const c = engine.config.controls[0];
       let act = null;
-      if (e.code === c.kick) act = 'kick';
+      if (e.code === c.kick) act = 'kick_start';
       if (e.code === c.dash) act = 'dash';
       if (e.code === c.slide) act = 'slide';
       if (e.code === c.power) act = 'power';
-      if (act) multiplayer.sendInput(c, engine.keysDown, act);
+      if (act) multiplayer.sendInput(c, engine.keysDown, act, engine.gamepadInput);
     } else {
       for (const p of engine.state.players) {
         if (p.isBot || !p.controls) continue;
         if (multiplayer.active && p.onlineSlot !== multiplayer.localSlot) continue;
-        let act = null;
-        if (e.code === p.controls.kick) act = 'kick';
-        if (e.code === p.controls.dash) act = 'dash';
-        if (e.code === p.controls.slide) act = 'slide';
-        if (e.code === p.controls.power) act = 'power';
-        if (act) engine.triggerAction(p, act);
+        if (e.code === p.controls.kick) engine.startKickCharge(p);
+        else if (e.code === p.controls.dash) engine.triggerAction(p, 'dash');
+        else if (e.code === p.controls.slide) engine.triggerAction(p, 'slide');
+        else if (e.code === p.controls.power) engine.triggerAction(p, 'power');
       }
     }
   }
 
   engine.keysDown.add(e.code);
   if (multiplayer.active && !multiplayer.isHost) {
-    multiplayer.sendInput(engine.config.controls[0], engine.keysDown);
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown, null, engine.gamepadInput);
   }
 });
 
 window.addEventListener('keyup', (e) => {
   engine.keysDown.delete(e.code);
-  if (multiplayer.active && !multiplayer.isHost && appView === 'MATCH') {
-    multiplayer.sendInput(engine.config.controls[0], engine.keysDown);
+  if (appView !== 'MATCH') return;
+
+  if (multiplayer.active && !multiplayer.isHost) {
+    const c = engine.config.controls[0];
+    const act = e.code === c.kick && engine.state.screen === 'PLAYING' ? 'kick_release' : null;
+    multiplayer.sendInput(c, engine.keysDown, act, engine.gamepadInput);
+  } else {
+    for (const p of engine.state.players) {
+      if (p.isBot || !p.controls) continue;
+      if (multiplayer.active && p.onlineSlot !== multiplayer.localSlot) continue;
+      if (e.code === p.controls.kick) engine.releaseKickCharge(p);
+    }
   }
 });
 
 window.addEventListener('blur', () => {
   engine.keysDown.clear();
+  for (const p of engine.state.players) {
+    if (p.kickCharging) engine.releaseKickCharge(p);
+  }
   if (multiplayer.active && !multiplayer.isHost && appView === 'MATCH') {
-    multiplayer.sendInput(engine.config.controls[0], engine.keysDown);
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown, 'kick_release', engine.gamepadInput);
   }
 });
 
@@ -298,6 +338,25 @@ function loop(ts) {
   const timeSec = ts / 1000;
 
   if (appView === 'MATCH') {
+    pollGamepad(engine, multiplayer, {
+      onKickoff: () => {
+        if (multiplayer.active && !multiplayer.isHost) {
+          multiplayer.sendInput(engine.config.controls[0], engine.keysDown, 'kickoff', engine.gamepadInput);
+        } else {
+          engine.resumeFromKickoff();
+        }
+      },
+      onTogglePause: () => {
+        if (multiplayer.active && !multiplayer.isHost) return;
+        if (engine.state.screen === 'PLAYING') {
+          sound.uiClick();
+          engine.setScreen('PAUSED');
+        } else if (engine.state.screen === 'PAUSED') {
+          sound.uiClick();
+          engine.setScreen('PLAYING');
+        }
+      }
+    });
     if (multiplayer.active && !multiplayer.isHost) {
       engine.interpolate(dt);
     } else {
@@ -320,6 +379,11 @@ function loop(ts) {
 
 async function bootstrap() {
   await databaseManager.init();
+  profileStore.onPasswordRecovery(() => {
+    setAppView('AUTH');
+    authCtrl?.openRecovery?.();
+    showToast('Define tu nueva contraseña para completar la recuperación.');
+  });
   await multiplayer.autoSelectBestTransport();
   const restored = await profileStore.restoreSession();
   setAppView(restored ? 'HUB' : 'AUTH');

@@ -1,4 +1,5 @@
 import { cloneDefaultControls, formatKeyCode } from '../data/constants.js';
+import { getConnectedGamepadName } from '../engine/gamepad.js';
 import { clearRuntimeConfig, isValidSupabaseConfig, resolveRuntimeConfig, saveRuntimeConfig } from '../services/db/config.js';
 import { databaseManager } from '../services/db/index.js';
 import { multiplayer } from '../services/multiplayer.js';
@@ -88,6 +89,23 @@ export function openSettingsModal(modalRoot, engineConfig, uiPrefs, { onSave, on
                 </div>
               `).join('')}
             </div>
+
+            <div class="px-subcard" style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:12px;color:var(--frame-gold);">${icon('gamepad', 14, '#ffe066')} MANDO / GAMEPAD (XBOX · PS · GENÉRICO)</span>
+                <span class="px-badge ${getConnectedGamepadName() ? 'px-badge-green' : 'px-badge-slate'}">
+                  ${getConnectedGamepadName() || 'NINGÚN MANDO DETECTADO'}
+                </span>
+              </div>
+              <div style="font-size:11px;color:var(--text-soft);line-height:1.55;">
+                <strong>Stick Izq / D-Pad:</strong> Mover &nbsp;·&nbsp;
+                <strong>A / ✕:</strong> Pase rápido o Mantener = Tiro Potente &nbsp;·&nbsp;
+                <strong>B / ○:</strong> Dash &nbsp;·&nbsp;
+                <strong>X / □:</strong> Barrida &nbsp;·&nbsp;
+                <strong>Y / △ / RB:</strong> Activar Poder &nbsp;·&nbsp;
+                <strong>Start:</strong> Pausa
+              </div>
+            </div>
           ` : ''}
 
           ${activeTab === 'audio' ? `
@@ -125,15 +143,13 @@ export function openSettingsModal(modalRoot, engineConfig, uiPrefs, { onSave, on
                 <div style="font-size:11px;color:var(--text-soft);line-height:1.6;">
                   <div><strong>Usuario:</strong> ${profile?.username || '-'}</div>
                   <div><strong>Correo:</strong> ${profile?.email || 'Invitado'}</div>
-                  <div><strong>Google:</strong> ${profile?.googleLinked ? 'Vinculado' : 'No vinculado'}</div>
+                  <div><strong>Verificación:</strong> ${profile?.authProvider === 'guest' ? 'Invitado' : (profile?.emailVerified ? 'Correo Verificado' : 'Pendiente')}</div>
+                  <div><strong>Proyecto Supabase:</strong> fceuhmmcbuityzxuwipr</div>
                   <div><strong>Adaptador activo:</strong> ${databaseManager.providerName.toUpperCase()}</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                   ${['auto', 'supabase', 'local'].map(m => `<button type="button" class="px-btn px-btn-sm ${databaseManager.providerMode === m ? 'px-btn-gold' : 'px-btn-slate'}" data-db-mode="${m}">${m.toUpperCase()}</button>`).join('')}
                 </div>
-                <button id="set-google-btn" class="px-btn px-btn-google px-btn-sm" type="button">
-                  ${icon('google', 14)} VINCULAR CON GOOGLE
-                </button>
                 <button id="set-logout-btn" class="px-btn px-btn-red px-btn-sm" type="button">CERRAR SESIÓN</button>
               </div>
 
@@ -183,18 +199,6 @@ export function openSettingsModal(modalRoot, engineConfig, uiPrefs, { onSave, on
         showToast('Adaptador DB: ' + databaseManager.providerName.toUpperCase());
         render();
       });
-    });
-
-    modalRoot.querySelector('#set-google-btn')?.addEventListener('click', async () => {
-      try {
-        const res = await profileStore.loginWithGoogle(profile?.username || '');
-        if (res?.mode === 'oauth-redirect') return;
-        showToast('Cuenta vinculada con Google');
-        render();
-      } catch (err) {
-        sound.errorBuzz();
-        showToast(err.message, 'error');
-      }
     });
 
     modalRoot.querySelector('#set-logout-btn')?.addEventListener('click', () => { sound.uiClick(); closeModal(); onLogout(); });

@@ -427,6 +427,16 @@ export function renderGameFrame(canvas, engine, timeSec) {
       ctx.strokeStyle = p.onlineSlot === 0 || p.index === 0 ? '#ffe066' : '#66d9e8';
       ctx.lineWidth = 2;
       ctx.strokeRect(Math.round(p.x - 14), Math.round(p.y + 8), 28, 8);
+
+      const flen = Math.hypot(p.facingX, p.facingY) || 1;
+      const fx = p.facingX / flen;
+      const fy = p.facingY / flen;
+      const aimX = Math.round(p.x + fx * 20);
+      const aimY = Math.round(p.y + 4 + fy * 16);
+      ctx.fillStyle = '#090d1a';
+      ctx.fillRect(aimX - 3, aimY - 3, 7, 7);
+      ctx.fillStyle = state.ball.owner === p ? '#ffe066' : '#66d9e8';
+      ctx.fillRect(aimX - 2, aimY - 2, 5, 5);
     }
 
     if (p.powerActiveTimer > 0 || p.fireShotReady || p.magnetTimer > 0 || p.speedBoostTimer > 0) {
@@ -472,6 +482,17 @@ export function renderGameFrame(canvas, engine, timeSec) {
       ctx.fillText(p.label, Math.round(p.x + 1), Math.round(p.y - 25));
       ctx.fillStyle = p.isBoss ? '#facc15' : (!p.isBot ? '#ffe066' : '#ffffff');
       ctx.fillText(p.label, Math.round(p.x), Math.round(p.y - 26));
+
+      if (p.kickCharging || p.kickChargeTime > 0) {
+        const chargeRatio = Math.min(1, Math.max(0, (p.kickChargeTime || 0) / 0.72));
+        const bw = 28;
+        const bx = Math.round(p.x - bw / 2);
+        const by = Math.round(p.y + 18);
+        ctx.fillStyle = '#090d1a';
+        ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
+        ctx.fillStyle = chargeRatio >= 0.8 ? '#ff6b6b' : (chargeRatio >= 0.35 ? '#ffd43b' : '#69db7c');
+        ctx.fillRect(bx, by, Math.max(2, Math.round(bw * chargeRatio)), 4);
+      }
     }
   }
 

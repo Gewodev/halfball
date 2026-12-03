@@ -1,6 +1,6 @@
 -- =============================================================================
--- HalfBall v2.1 - Full PostgreSQL + Auth + RLS + Realtime Schema for Supabase
--- Compatible with organization: aqufzeugcaxjsqvdbfpw / Project: HalfBall
+-- HalfBall v2.2 - Full PostgreSQL + Auth + RLS + Realtime Schema for Supabase
+-- Compatible with organization: aqufzeugcaxjsqvdbfpw / Project: fceuhmmcbuityzxuwipr
 -- =============================================================================
 
 create extension if not exists pgcrypto;
@@ -136,7 +136,7 @@ create policy "Users insert own profile" on public.profiles
 
 drop policy if exists "Users update own profile" on public.profiles;
 create policy "Users update own profile" on public.profiles
-  for update using (auth.uid() = id);
+  for update using (auth.uid() = id) with check (auth.uid() = id);
 
 -- Story progress: owner read/write
 drop policy if exists "Owner manages story progress" on public.story_progress;

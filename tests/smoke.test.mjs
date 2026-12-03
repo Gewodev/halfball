@@ -6,6 +6,7 @@ import {
   GAME_MODES,
   MAX_FIELD_PER_TEAM,
   MAX_ONLINE_SLOTS,
+  PHYSICS,
   PITCH_PRESETS,
   pickPitchPreset
 } from '../src/data/constants.js';
@@ -13,8 +14,15 @@ import { BOOTS_CATALOG, JERSEY_CATALOG, resolveOutfitVisuals } from '../src/data
 import { PACKS_CATALOG, POWERS_CATALOG, REDEEM_CODES } from '../src/data/powers.js';
 import { STORY_PHASES } from '../src/data/story.js';
 import { assignFormationSpawns, buildMatchRoster, getSquadStats } from '../src/engine/formations.js';
-import { isValidSupabaseConfig } from '../src/services/db/config.js';
+import { getConnectedGamepadName, pollGamepad } from '../src/engine/gamepad.js';
+import { GameEngine } from '../src/engine/simulation.js';
+import { DEFAULT_SUPABASE_URL, isValidSupabaseConfig } from '../src/services/db/config.js';
 import { databaseManager } from '../src/services/db/index.js';
+import {
+  evaluatePasswordStrength,
+  validateEmail,
+  validateUsername
+} from '../src/services/db/localAdapter.js';
 import { HalfBallRoom } from '../server/src/rooms/HalfBallRoom.mjs';
 import { createHalfBallServer } from '../server/src/index.mjs';
 
@@ -96,4 +104,66 @@ test('multi-DB layer validates Supabase configs and falls back safely to Local a
 test('Colyseus HalfBallRoom and server factory load cleanly', () => {
   assert.equal(typeof HalfBallRoom, 'function');
   assert.equal(typeof createHalfBallServer, 'function');
+});
+
+test('auth validators enforce username, email, password strength, and project defaults', () => {
+  assert.equal(validateUsername('A').valid, false);
+  assert.equal(validateUsername('CRACK 99').valid, true);
+  assert.equal(validateEmail('sin-arroba').valid, false);
+  assert.equal(validateEmail('Jugador@Correo.com').clean, 'jugador@correo.com');
+
+  assert.equal(evaluatePasswordStrength('abc12').valid, false);
+  assert.equal(evaluatePasswordStrength('abcdefgh').valid, false);
+  assert.equal(evaluatePasswordStrength('12345678').valid, false);
+
+  const med = evaluatePasswordStrength('campeon2026');
+  assert.equal(med.valid, true);
+  assert.equal(med.level, 'medium');
+
+  const strong = evaluatePasswordStrength('Campeon2026!');
+  assert.equal(strong.valid, true);
+  assert.equal(strong.level, 'strong');
+
+  assert.equal(DEFAULT_SUPABASE_URL, 'https://fceuhmmcbuityzxuwipr.supabase.co');
+  assert.equal(isValidSupabaseConfig({ supabaseUrl: DEFAULT_SUPABASE_URL, supabaseAnonKey: 'YOUR_SUPABASE_ANON_KEY' }), false);
+});
+
+test('hold-to-charge shot boosts power, auto-releases at cap, and gamepad polls safely in Node', () => {
+  const engine = new GameEngine();
+  engine.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: { team1Bots: 0, team2Bots: 0, withGoalkeeper: false, powersEnabled: false }
+  });
+
+  const p1 = engine.state.players[0];
+  p1.facingX = 1;
+  p1.facingY = 0;
+  engine.state.ball.owner = p1;
+
+  engine.startKickCharge(p1);
+  assert.equal(p1.kickCharging, true);
+  for (let i = 0; i < 9; i++) {
+    engine.update(0.05, null);
+  }
+  assert.equal(p1.kickCharging, true);
+  assert.ok(p1.kickChargeTime >= 0.44);
+
+  engine.releaseKickCharge(p1);
+  assert.equal(p1.kickCharging, false);
+  assert.equal(engine.state.ball.owner, null);
+  const chargedSpeed = Math.hypot(engine.state.ball.vx, engine.state.ball.vy);
+  assert.ok(chargedSpeed > PHYSICS.kickPower, `Expected charged speed (${chargedSpeed}) > base (${PHYSICS.kickPower})`);
+
+  p1.kickCooldown = 0;
+  p1.pickupCooldown = 0;
+  engine.state.ball.owner = p1;
+  engine.startKickCharge(p1);
+  for (let i = 0; i < 16; i++) {
+    engine.update(0.05, null);
+  }
+  assert.equal(p1.kickCharging, false);
+  assert.equal(engine.state.ball.owner, null);
+
+  assert.equal(getConnectedGamepadName(), null);
+  assert.doesNotThrow(() => pollGamepad(engine, { active: false }, {}));
 });

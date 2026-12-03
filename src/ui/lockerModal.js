@@ -1,12 +1,6 @@
-import {
-  BOOTS_CATALOG,
-  HAIR_COLORS,
-  HAIR_STYLES,
-  JERSEY_CATALOG,
-  SHORTS_COLORS,
-  SKIN_TONES
-} from '../data/cosmetics.js';
+import { BOOTS_CATALOG, HAIR_COLORS, HAIR_STYLES, JERSEY_CATALOG, SHORTS_COLORS, SKIN_TONES } from '../data/cosmetics.js';
 import { renderHeroPreview } from '../engine/renderer.js';
+import { databaseManager } from '../services/db/index.js';
 import { profileStore } from '../services/profileStore.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
@@ -42,7 +36,7 @@ export function openLockerModal(modalRoot, { onClose }) {
           </div>
           <div style="display:flex;gap:8px;">
             <button id="lck-tab-outfit" class="px-btn px-btn-sm ${activeTab === 'outfit' ? 'px-btn-gold' : 'px-btn-slate'}" type="button">VESTIMENTA &amp; ZAPATOS</button>
-            <button id="lck-tab-profile" class="px-btn px-btn-sm ${activeTab === 'profile' ? 'px-btn-gold' : 'px-btn-slate'}" type="button">CUENTA &amp; GOOGLE</button>
+            <button id="lck-tab-profile" class="px-btn px-btn-sm ${activeTab === 'profile' ? 'px-btn-gold' : 'px-btn-slate'}" type="button">CUENTA &amp; SEGURIDAD</button>
             <button id="lck-close" class="px-btn px-btn-red px-btn-sm" type="button">X</button>
           </div>
         </div>
@@ -126,15 +120,31 @@ export function openLockerModal(modalRoot, { onClose }) {
                     <label for="lck-username" style="font-size:11px;color:var(--frame-gold);display:block;margin-bottom:6px;">NOMBRE DE JUGADOR (USERNAME)</label>
                     <input id="lck-username" class="px-input" maxlength="16" value="${draftUsername}" />
                   </div>
-                  <div style="font-size:12px;color:var(--text-soft);">
+                  <div style="font-size:12px;color:var(--text-soft);display:flex;flex-direction:column;gap:6px;">
                     <div><strong>Correo:</strong> ${profile.email || 'Sin correo (Invitado)'}</div>
-                    <div style="margin-top:4px;"><strong>Nivel:</strong> ${profile.level} (${profile.xp} XP)</div>
-                    <div style="margin-top:4px;"><strong>Estado Google:</strong> ${profile.googleLinked ? 'VINCULADO' : 'NO VINCULADO'}</div>
+                    <div><strong>Nivel:</strong> ${profile.level} (${profile.xp} XP)</div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <strong>Estado del correo:</strong>
+                      <span class="px-badge ${profile.authProvider === 'guest' ? 'px-badge-slate' : (profile.emailVerified ? 'px-badge-green' : 'px-badge-gold')}">
+                        ${profile.authProvider === 'guest' ? 'INVITADO' : (profile.emailVerified ? 'VERIFICADO' : 'PENDIENTE')}
+                      </span>
+                      <span class="px-badge px-badge-sky">BD: ${databaseManager.providerName.toUpperCase()}</span>
+                    </div>
                   </div>
-                  <button id="lck-link-google" class="px-btn px-btn-google" type="button">
-                    ${icon('google', 16)}
-                    <span>${profile.googleLinked ? 'ACTUALIZAR VÍNCULO GOOGLE' : 'VINCULAR CUENTA CON GOOGLE'}</span>
-                  </button>
+                  ${!profile.emailVerified && profile.email && profile.authProvider !== 'guest' ? `
+                    <button id="lck-resend-verify" class="px-btn px-btn-gold px-btn-sm" type="button">
+                      ${icon('mail', 14, '#111')}
+                      <span>REENVIAR CORREO DE VERIFICACIÓN</span>
+                    </button>
+                  ` : ''}
+                  ${profile.authProvider !== 'guest' ? `
+                    <div style="border-top:2px solid var(--panel-slate-hi);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+                      <div style="font-size:11px;color:var(--frame-gold);">CAMBIAR CONTRASEÑA</div>
+                      <input id="lck-new-pw" class="px-input" type="password" placeholder="Nueva contraseña (mín. 8, letra y número)" autocomplete="new-password" />
+                      <input id="lck-confirm-pw" class="px-input" type="password" placeholder="Confirmar nueva contraseña" autocomplete="new-password" />
+                      <button id="lck-update-pw" class="px-btn px-btn-sky px-btn-sm" type="button">ACTUALIZAR CONTRASEÑA</button>
+                    </div>
+                  ` : ''}
                 </div>
               `}
             </div>
@@ -195,18 +205,38 @@ export function openLockerModal(modalRoot, { onClose }) {
       userInput.addEventListener('input', (e) => { draftUsername = e.target.value; });
     }
 
-    const googleBtn = modalRoot.querySelector('#lck-link-google');
-    if (googleBtn) {
-      googleBtn.addEventListener('click', async () => {
+    const resendBtn = modalRoot.querySelector('#lck-resend-verify');
+    if (resendBtn) {
+      resendBtn.addEventListener('click', async () => {
         sound.uiClick();
         try {
-          const res = await profileStore.loginWithGoogle(draftUsername);
-          if (res?.mode === 'oauth-redirect') return;
-          showToast('Cuenta vinculada con Google');
-          render();
+          const res = await profileStore.resendVerificationEmail(profile.email);
+          showToast(res?.message || 'Verificación reenviada');
         } catch (err) {
           sound.errorBuzz();
           showToast(err.message, 'error');
+        }
+      });
+    }
+
+    const updatePwBtn = modalRoot.querySelector('#lck-update-pw');
+    if (updatePwBtn) {
+      updatePwBtn.addEventListener('click', async () => {
+        sound.uiClick();
+        const pw1 = modalRoot.querySelector('#lck-new-pw')?.value || '';
+        const pw2 = modalRoot.querySelector('#lck-confirm-pw')?.value || '';
+        if (pw1 !== pw2) {
+          sound.errorBuzz();
+          showToast('Las contraseñas no coinciden.', 'error');
+          return;
+        }
+        try {
+          await profileStore.changePassword(pw1);
+          showToast('Contraseña actualizada correctamente');
+          render();
+        } catch (err) {
+          sound.errorBuzz();
+          showToast(err.message || 'No se pudo cambiar la contraseña.', 'error');
         }
       });
     }

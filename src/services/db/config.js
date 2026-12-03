@@ -1,13 +1,13 @@
 const RUNTIME_CONFIG_KEY = 'halfball_runtime_config';
+export const DEFAULT_SUPABASE_URL = 'https://fceuhmmcbuityzxuwipr.supabase.co';
 
 export function isValidSupabaseConfig(cfg) {
+  const url = typeof cfg?.supabaseUrl === 'string' ? cfg.supabaseUrl.trim() : '';
+  const key = typeof cfg?.supabaseAnonKey === 'string' ? cfg.supabaseAnonKey.trim() : '';
   return Boolean(
-    cfg &&
-    typeof cfg === 'object' &&
-    typeof cfg.supabaseUrl === 'string' &&
-    cfg.supabaseUrl.trim().startsWith('https://') &&
-    typeof cfg.supabaseAnonKey === 'string' &&
-    cfg.supabaseAnonKey.trim().length > 20
+    url.startsWith('https://') &&
+    key.length > 20 &&
+    !key.toLowerCase().startsWith('your_')
   );
 }
 
@@ -44,7 +44,7 @@ export function resolveRuntimeConfig() {
 
   const injected = (typeof window !== 'undefined' && window.HALFBALL_RUNTIME_CONFIG) || {};
   return {
-    supabaseUrl: (stored.supabaseUrl || injected.supabaseUrl || envCfg.supabaseUrl || '').trim(),
+    supabaseUrl: (stored.supabaseUrl || injected.supabaseUrl || envCfg.supabaseUrl || DEFAULT_SUPABASE_URL).trim(),
     supabaseAnonKey: (stored.supabaseAnonKey || injected.supabaseAnonKey || envCfg.supabaseAnonKey || '').trim(),
     colyseusUrl: (stored.colyseusUrl || injected.colyseusUrl || envCfg.colyseusUrl || resolveDefaultColyseusUrl()).trim(),
     dbProvider: stored.dbProvider || injected.dbProvider || envCfg.dbProvider || 'auto'
@@ -53,7 +53,7 @@ export function resolveRuntimeConfig() {
 
 export function saveRuntimeConfig(cfg) {
   const next = {
-    supabaseUrl: (cfg.supabaseUrl || '').trim(),
+    supabaseUrl: (cfg.supabaseUrl || DEFAULT_SUPABASE_URL).trim(),
     supabaseAnonKey: (cfg.supabaseAnonKey || '').trim(),
     colyseusUrl: (cfg.colyseusUrl || resolveDefaultColyseusUrl()).trim(),
     dbProvider: cfg.dbProvider || 'auto'

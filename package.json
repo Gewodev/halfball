@@ -1,6 +1,6 @@
 {
   "name": "halfball",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "HalfBall — Fullscreen Pixel Football Arcade RPG & Online/LAN Multiplayer (Supabase + Colyseus 10v10 + BroadcastChannel LAN).",
   "private": false,
   "type": "module",
@@ -15,7 +15,9 @@
     "validate": "node scripts/validate.mjs",
     "test": "node --test tests/smoke.test.mjs",
     "check": "pnpm run validate && pnpm test && pnpm run build",
-    "db:push": "supabase db push"
+    "db:link": "supabase link --project-ref fceuhmmcbuityzxuwipr",
+    "db:push": "supabase db push",
+    "db:connect": "node scripts/connect-supabase.mjs"
   },
   "keywords": [
     "html5-game",

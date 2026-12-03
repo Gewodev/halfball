@@ -9,6 +9,7 @@ config/firebase.config.js
 dist/
 coverage/
 *.log
+supabase/.temp/
 
 # Dependencies & caches
 node_modules/

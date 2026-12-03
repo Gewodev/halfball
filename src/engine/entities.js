@@ -34,6 +34,8 @@ export class Player {
     this.recoveryTimer = 0;
     this.kickCooldown = 0;
     this.kickAnimTimer = 0;
+    this.kickCharging = false;
+    this.kickChargeTime = 0;
     this.stunTimer = 0;
     this.pickupCooldown = 0;
     this.gkHoldTimer = 0;
@@ -76,6 +78,8 @@ export class Player {
     this.recoveryTimer = 0;
     this.kickCooldown = 0;
     this.kickAnimTimer = 0;
+    this.kickCharging = false;
+    this.kickChargeTime = 0;
     this.stunTimer = 0;
     this.pickupCooldown = 0;
     this.gkHoldTimer = 0;

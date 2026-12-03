@@ -640,7 +640,7 @@ class MultiplayerManager {
     }
   }
 
-  sendInput(controls, keysDown, action = null) {
+  sendInput(controls, keysDown, action = null, analogVec = null) {
     if (!this.active || this.isHost || this.localSlot < 0) return;
     let x = 0;
     let y = 0;
@@ -650,9 +650,17 @@ class MultiplayerManager {
       if (keysDown.has(controls.up)) y--;
       if (keysDown.has(controls.down)) y++;
     }
-    const len = Math.hypot(x, y) || 1;
-    x = Math.round((x / len) * 100) / 100;
-    y = Math.round((y / len) * 100) / 100;
+    if (x === 0 && y === 0 && analogVec?.active) {
+      x = analogVec.x;
+      y = analogVec.y;
+    }
+    const len = Math.hypot(x, y);
+    if (len > 1) {
+      x /= len;
+      y /= len;
+    }
+    x = Math.round(x * 100) / 100;
+    y = Math.round(y * 100) / 100;
     const dirKey = `${x},${y}`;
     const now = performance.now();
     if (!action && dirKey === this.lastInputDir && now - this.lastInputSentAt < 28) return;

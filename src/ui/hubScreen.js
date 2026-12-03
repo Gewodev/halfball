@@ -40,7 +40,7 @@ export function mountHubScreen(container, actions) {
                 <div class="hub-user-sub">
                   <span>NV. ${profile.level}</span>
                   <span>·</span>
-                  <span>${profile.googleLinked ? 'GOOGLE VINCULADO' : (profile.authProvider === 'guest' ? 'INVITADO' : 'CUENTA ACTIVA')}</span>
+                  <span>${profile.authProvider === 'guest' ? 'INVITADO' : (profile.emailVerified ? 'CORREO VERIFICADO' : 'VERIFICACIÓN PENDIENTE')}</span>
                 </div>
               </div>
             </div>

@@ -70,6 +70,7 @@ export class GameEngine {
     };
 
     this.keysDown = new Set();
+    this.gamepadInput = { active: false, x: 0, y: 0 };
     initAmbientParticles(this.state, this.pitch);
   }
 
@@ -178,6 +179,77 @@ export class GameEngine {
   grantEnergy(player, amount) {
     if (!this.config.powersEnabled || !player || player.isGoalkeeper) return;
     player.powerEnergy = Math.min(100, (player.powerEnergy || 0) + amount);
+  }
+
+  startKickCharge(player) {
+    if (!player || this.state.screen !== 'PLAYING') return;
+    if (player.stunTimer > 0 || player.recoveryTimer > 0 || player.kickCooldown > 0) return;
+
+    if (this.state.ball?.owner === player) {
+      if (player.fireShotReady) {
+        this.triggerAction(player, 'kick');
+        return;
+      }
+      player.kickCharging = true;
+      player.kickChargeTime = 0;
+    } else {
+      this.triggerAction(player, 'kick');
+    }
+  }
+
+  releaseKickCharge(player) {
+    if (!player || !player.kickCharging) return;
+    const chargeTime = player.kickChargeTime || 0;
+    player.kickCharging = false;
+    player.kickChargeTime = 0;
+
+    if (this.state.screen !== 'PLAYING') return;
+    const ball = this.state.ball;
+    if (!ball || ball.owner !== player) {
+      this.triggerAction(player, 'kick');
+      return;
+    }
+
+    if (chargeTime < 0.16) {
+      this.triggerAction(player, 'kick');
+      return;
+    }
+
+    const ratio = Math.min(1, Math.max(0, (chargeTime - 0.16) / (0.72 - 0.16)));
+    const powerMult = 1.0 + ratio * 0.42;
+    const dirLen = Math.hypot(player.facingX, player.facingY) || 1;
+    const nx = player.facingX / dirLen;
+    const ny = player.facingY / dirLen;
+
+    player.kickCooldown = PHYSICS.kickCooldown;
+    player.kickAnimTimer = 0.2;
+    ball.owner = null;
+    player.pickupCooldown = 0.28;
+    ball.passTarget = null;
+    ball.passAssistTimer = 0;
+
+    ball.x = player.x + nx * (PHYSICS.playerRadius + PHYSICS.ballRadius + 5);
+    ball.y = player.y + ny * (PHYSICS.playerRadius + PHYSICS.ballRadius + 5);
+    ball.vx = nx * (PHYSICS.kickPower * powerMult) + player.vx * 0.2;
+    ball.vy = ny * (PHYSICS.kickPower * powerMult) + player.vy * 0.2;
+
+    const maxSpd = PHYSICS.kickMaxBallSpeed * 1.18;
+    const spd = Math.hypot(ball.vx, ball.vy);
+    if (spd > maxSpd) {
+      ball.vx = (ball.vx / spd) * maxSpd;
+      ball.vy = (ball.vy / spd) * maxSpd;
+    }
+
+    ball.vz = 120 + ratio * 85;
+    ball.lastTouchTeam = player.team;
+    ball.stealImmunity = 0.18;
+    this.grantEnergy(player, 12);
+
+    if (ratio >= 0.6) {
+      this.state.screenShake = Math.max(this.state.screenShake, 0.14);
+    }
+    spawnBurstParticles(this.state, this.config, ball.x, ball.y, ratio >= 0.6 ? '#ff922b' : '#ffd43b', 14, 175);
+    sound.kick();
   }
 
   triggerAction(player, action) {
@@ -533,6 +605,18 @@ export class GameEngine {
       if (p.frozenTimer > 0) p.frozenTimer = Math.max(0, p.frozenTimer - dt);
       if (p.speedBoostTimer > 0) p.speedBoostTimer = Math.max(0, p.speedBoostTimer - dt);
 
+      if (p.kickCharging) {
+        if (ball.owner !== p || p.stunTimer > 0 || p.recoveryTimer > 0) {
+          p.kickCharging = false;
+          p.kickChargeTime = 0;
+        } else {
+          p.kickChargeTime += dt;
+          if (p.kickChargeTime >= 0.72) {
+            this.releaseKickCharge(p);
+          }
+        }
+      }
+
       if (this.config.powersEnabled && !p.isGoalkeeper && p.powerEnergy < 100) {
         p.powerEnergy = Math.min(100, p.powerEnergy + dt * 11);
       }
@@ -599,6 +683,10 @@ export class GameEngine {
           if (this.keysDown.has(p.controls.right)) ix += 1;
           if (this.keysDown.has(p.controls.up)) iy -= 1;
           if (this.keysDown.has(p.controls.down)) iy += 1;
+          if (ix === 0 && iy === 0 && this.gamepadInput?.active && (p.index === 0 || (mpState?.active && p.onlineSlot === mpState.localSlot))) {
+            ix = this.gamepadInput.x;
+            iy = this.gamepadInput.y;
+          }
         }
 
         if (ix !== 0 || iy !== 0) {
@@ -619,7 +707,9 @@ export class GameEngine {
         const botSpeedFactor = p.isGoalkeeper
           ? diffProfile.gkSpeedMult
           : (p.isBot ? diffProfile.speedMult : 1.0);
-        const statusMult = (p.speedBoostTimer > 0 ? 1.46 : 1.0) * (p.frozenTimer > 0 ? 0.5 : 1.0);
+        const statusMult = (p.speedBoostTimer > 0 ? 1.46 : 1.0)
+          * (p.frozenTimer > 0 ? 0.5 : 1.0)
+          * (p.kickCharging ? 0.86 : 1.0);
 
         const effectiveMaxSpeed = ((ball.owner === p)
           ? PHYSICS.playerMaxSpeed * PHYSICS.ballCarrierSpeedMult
@@ -956,6 +1046,7 @@ export class GameEngine {
           powerId: p.powerId
         };
         playerFields.forEach(k => { item[k] = r1(p[k]); });
+        item.kickChargeTime = r2(p.kickChargeTime);
         return item;
       }),
       ball: this.state.ball ? {
@@ -1006,7 +1097,8 @@ export class GameEngine {
       'vx', 'vy', 'facingX', 'facingY', 'dashTimer', 'dashCooldown',
       'slideTimer', 'slideCooldown', 'recoveryTimer', 'kickCooldown', 'kickAnimTimer',
       'stunTimer', 'pickupCooldown', 'gkSaveAnim', 'runCycle', 'celebratePhase',
-      'powerEnergy', 'powerActiveTimer', 'frozenTimer', 'speedBoostTimer', 'magnetTimer'
+      'powerEnergy', 'powerActiveTimer', 'frozenTimer', 'speedBoostTimer', 'magnetTimer',
+      'kickChargeTime'
     ];
 
     snap.players.forEach((data, i) => {
@@ -1026,6 +1118,7 @@ export class GameEngine {
         p.netY = data.y;
       }
       fields.forEach(k => { if (Number.isFinite(data[k])) p[k] = data[k]; });
+      p.kickCharging = (p.kickChargeTime || 0) > 0;
     });
 
     const isNewBall = !this.state.ball;

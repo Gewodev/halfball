@@ -1,4 +1,5 @@
-import { GAME_MODES, TEAM_PALETTE } from '../data/constants.js';
+import { GAME_MODES, TEAM_PALETTE, formatKeyCode } from '../data/constants.js';
+import { getConnectedGamepadName } from '../engine/gamepad.js';
 import { getPowerById } from '../data/powers.js';
 import { multiplayer } from '../services/multiplayer.js';
 import { sound } from '../services/sound.js';
@@ -45,6 +46,9 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
       </div>
       <button id="hud-btn-use-power" class="px-btn px-btn-sm px-btn-purple" type="button">[E] USAR</button>
     </div>
+
+    <!-- COMPACT IN-GAME CONTROLS HINT STRIP -->
+    <div id="hud-controls-strip" class="px-panel hud-controls-strip hidden"></div>
 
     <!-- GOAL OVERLAY -->
     <div id="hud-goal-overlay" class="goal-banner-layer hidden">
@@ -180,6 +184,22 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
       el('hud-power-fill').classList.toggle('ready', pct >= 100);
       el('hud-btn-use-power').disabled = pct < 100;
     }
+
+    const ctrlStrip = el('hud-controls-strip');
+    const showStrip = scr === 'PLAYING' && !uiPrefs.touchPad;
+    ctrlStrip.classList.toggle('hidden', !showStrip);
+    if (showStrip) {
+      const c = engine.config.controls[0] || {};
+      const padName = getConnectedGamepadName();
+      ctrlStrip.innerHTML = `
+        <span><strong>${formatKeyCode(c.up)}/${formatKeyCode(c.left)}/${formatKeyCode(c.down)}/${formatKeyCode(c.right)}</strong> MOVER</span>
+        <span><strong>${formatKeyCode(c.kick)}</strong> PASE / MANTENER TIRO</span>
+        <span><strong>${formatKeyCode(c.dash)}</strong> DASH</span>
+        <span><strong>${formatKeyCode(c.slide)}</strong> BARRIDA</span>
+        <span><strong>${formatKeyCode(c.power)}</strong> PODER</span>
+        ${padName ? `<span class="px-badge px-badge-green">${icon('gamepad', 11, '#111')} MANDO</span>` : ''}
+      `;
+    }
   };
 
   const showGameOverRewards = (summary, rewardInfo) => {
@@ -251,12 +271,21 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
 
   container.querySelectorAll('[data-pad-act]').forEach(btn => {
     const act = btn.dataset.padAct;
+    let held = false;
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      held = true;
       btn.classList.add('active');
-      callbacks.onTriggerLocalAction(act);
+      if (act === 'kick') callbacks.onKickChargeStart?.();
+      else callbacks.onTriggerLocalAction(act);
     });
-    const clear = () => btn.classList.remove('active');
+    const clear = () => {
+      btn.classList.remove('active');
+      if (held && act === 'kick') {
+        callbacks.onKickChargeRelease?.();
+      }
+      held = false;
+    };
     btn.addEventListener('pointerup', clear);
     btn.addEventListener('pointercancel', clear);
     btn.addEventListener('pointerleave', clear);

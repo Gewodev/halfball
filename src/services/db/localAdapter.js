@@ -7,13 +7,67 @@ const ACTIVE_ACCOUNT_KEY = 'halfball_active_account_v2';
 const SERVERS_KEY = 'halfball_local_servers_v2';
 const HISTORY_KEY = 'halfball_local_history_v2';
 
-export function createDefaultProfile({ id, username, email = '', authProvider = 'local', googleLinked = false }) {
+export function validateUsername(username = '') {
+  const clean = String(username || '').trim().replace(/\s+/g, ' ').slice(0, 16);
+  if (clean.length < 2) {
+    return { valid: false, clean, error: 'El username debe tener al menos 2 caracteres.' };
+  }
+  if (!/^[a-zA-Z0-9áéíóúÁÉÍÓÚñÑ _.-]{2,16}$/.test(clean)) {
+    return { valid: false, clean, error: 'Usa letras, números, espacios o guiones en el username.' };
+  }
+  return { valid: true, clean, error: '' };
+}
+
+export function validateEmail(email = '') {
+  const clean = String(email || '').trim().toLowerCase();
+  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
+  return {
+    valid,
+    clean,
+    error: valid ? '' : 'Ingresa un correo electrónico válido (ej. nombre@correo.com).'
+  };
+}
+
+export function evaluatePasswordStrength(password = '') {
+  const pw = String(password || '');
+  const hasMinLen = pw.length >= 8;
+  const hasLetter = /[a-zA-Z]/.test(pw);
+  const hasDigit = /\d/.test(pw);
+  const hasMixedOrSymbol = /[^a-zA-Z0-9]/.test(pw) || (/[A-Z]/.test(pw) && /[a-z]/.test(pw));
+  let score = 0;
+  if (hasMinLen) score += 1;
+  if (hasLetter) score += 1;
+  if (hasDigit) score += 1;
+  if (pw.length >= 12 || hasMixedOrSymbol) score += 1;
+
+  const valid = hasMinLen && hasLetter && hasDigit;
+  let level = 'weak';
+  let label = 'DÉBIL (mín. 8 caracteres, letra y número)';
+  if (valid && score >= 4) {
+    level = 'strong';
+    label = 'FUERTE';
+  } else if (valid) {
+    level = 'medium';
+    label = 'MEDIA (válida)';
+  }
+  return { valid, level, score, label, hasMinLen, hasLetter, hasDigit };
+}
+
+export function createDefaultProfile({
+  id,
+  username,
+  email = '',
+  authProvider = 'local',
+  googleLinked = false,
+  emailVerified = false
+}) {
   return {
     id,
     username: (username || 'JUGADOR').trim().slice(0, 16) || 'JUGADOR',
     email: (email || '').trim().toLowerCase(),
     authProvider,
     googleLinked,
+    emailVerified: Boolean(emailVerified),
     coins: 200,
     xp: 0,
     level: 1,
@@ -38,11 +92,13 @@ export function normalizeProfile(raw, fallbackId = 'local_player') {
     username: raw?.username || 'JUGADOR',
     email: raw?.email || '',
     authProvider: raw?.authProvider || 'local',
-    googleLinked: Boolean(raw?.googleLinked)
+    googleLinked: Boolean(raw?.googleLinked),
+    emailVerified: Boolean(raw?.emailVerified)
   });
   return {
     ...base,
     ...raw,
+    emailVerified: Boolean(raw?.emailVerified ?? base.emailVerified),
     outfit: { ...base.outfit, ...(raw?.outfit || {}) },
     unlockedJerseys: [...new Set([...base.unlockedJerseys, ...(raw?.unlockedJerseys || [])])],
     unlockedBoots: [...new Set([...base.unlockedBoots, ...(raw?.unlockedBoots || [])])],
@@ -93,37 +149,84 @@ export class LocalDatabaseAdapter {
   }
 
   async register({ username, email, password }) {
-    const cleanName = (username || '').trim();
-    const cleanEmail = (email || '').trim().toLowerCase();
-    if (cleanName.length < 2) throw new Error('Ingresa un username de al menos 2 caracteres.');
-    if (!cleanEmail.includes('@')) throw new Error('Ingresa un correo electrónico válido.');
-    if (!password || password.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres.');
+    const uCheck = validateUsername(username);
+    if (!uCheck.valid) throw new Error(uCheck.error);
+    const eCheck = validateEmail(email);
+    if (!eCheck.valid) throw new Error(eCheck.error);
+    const pwCheck = evaluatePasswordStrength(password);
+    if (!pwCheck.valid) throw new Error('La contraseña debe tener al menos 8 caracteres e incluir letras y números.');
 
     const accounts = this.readStorage(ACCOUNTS_KEY, {});
-    if (Object.values(accounts).some(a => a.email === cleanEmail)) {
+    if (Object.values(accounts).some(a => a.email === eCheck.clean)) {
       throw new Error('Ese correo ya está registrado localmente.');
     }
 
-    const id = 'local_' + cleanEmail.replace(/[^a-z0-9]/g, '_');
-    const profile = createDefaultProfile({ id, username: cleanName, email: cleanEmail, authProvider: 'local-email' });
+    const id = 'local_' + eCheck.clean.replace(/[^a-z0-9]/g, '_');
+    const profile = createDefaultProfile({
+      id,
+      username: uCheck.clean,
+      email: eCheck.clean,
+      authProvider: 'local-email',
+      emailVerified: true
+    });
     profile._passHash = btoa(password);
     accounts[id] = profile;
     this.writeStorage(ACCOUNTS_KEY, accounts);
-    window.localStorage?.setItem(ACTIVE_ACCOUNT_KEY, id);
-    return profile;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(ACTIVE_ACCOUNT_KEY, id);
+    }
+    return { profile, requiresEmailVerification: false, email: eCheck.clean };
   }
 
   async login({ email, password }) {
-    const cleanEmail = (email || '').trim().toLowerCase();
+    const eCheck = validateEmail(email);
+    if (!eCheck.valid) throw new Error(eCheck.error);
+    if (!password) throw new Error('Ingresa tu contraseña.');
+
     const accounts = this.readStorage(ACCOUNTS_KEY, {});
-    const found = Object.values(accounts).find(a => a.email === cleanEmail);
+    const found = Object.values(accounts).find(a => a.email === eCheck.clean);
     if (!found) throw new Error('Cuenta no encontrada. Regístrate o entra como invitado.');
     if (found._passHash && found._passHash !== btoa(password || '')) {
       throw new Error('Contraseña incorrecta.');
     }
-    const profile = normalizeProfile(found, found.id);
-    window.localStorage?.setItem(ACTIVE_ACCOUNT_KEY, profile.id);
+    const profile = normalizeProfile({ ...found, emailVerified: found.authProvider !== 'guest' }, found.id);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(ACTIVE_ACCOUNT_KEY, profile.id);
+    }
     return profile;
+  }
+
+  async resendVerificationEmail(email) {
+    const eCheck = validateEmail(email);
+    if (!eCheck.valid) throw new Error(eCheck.error);
+    return {
+      ok: true,
+      message: 'Modo local activo: tu correo ya figura verificado en este navegador.'
+    };
+  }
+
+  async sendPasswordReset(email) {
+    const eCheck = validateEmail(email);
+    if (!eCheck.valid) throw new Error(eCheck.error);
+    const accounts = this.readStorage(ACCOUNTS_KEY, {});
+    const found = Object.values(accounts).find(a => a.email === eCheck.clean);
+    if (!found) {
+      throw new Error('No hay ninguna cuenta local registrada con ese correo.');
+    }
+    return {
+      ok: true,
+      message: 'En modo local puedes cambiar tu contraseña desde Vestuario > Cuenta & Seguridad. Conecta Supabase para envío por correo.'
+    };
+  }
+
+  async updatePassword(userId, newPassword) {
+    const pwCheck = evaluatePasswordStrength(newPassword);
+    if (!pwCheck.valid) throw new Error('La nueva contraseña debe tener al menos 8 caracteres, letra y número.');
+    const accounts = this.readStorage(ACCOUNTS_KEY, {});
+    if (!userId || !accounts[userId]) throw new Error('Cuenta no encontrada.');
+    accounts[userId]._passHash = btoa(newPassword);
+    this.writeStorage(ACCOUNTS_KEY, accounts);
+    return { ok: true };
   }
 
   async loginWithGoogle(preferredName = '', currentProfile = null) {

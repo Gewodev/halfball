@@ -492,4 +492,74 @@
   .hud-team-label {
     display: none;
   }
+  .hud-controls-strip {
+    display: none !important;
+  }
+}
+
+/* ==========================================================================
+   V2.2 AUTH STRENGTH METER & IN-GAME CONTROLS STRIP
+   ========================================================================== */
+.auth-field-row {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.auth-field-row .px-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.pw-meter {
+  width: 100%;
+  height: 8px;
+  background: var(--panel-dark);
+  border: 2px solid var(--outline-black);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.pw-meter-fill {
+  height: 100%;
+  width: 0%;
+  transition: width 0.18s steps(4), background-color 0.18s linear;
+}
+
+.pw-meter-fill.weak {
+  background: #fa5252;
+}
+
+.pw-meter-fill.medium {
+  background: #fab005;
+}
+
+.pw-meter-fill.strong {
+  background: #40c057;
+}
+
+.pw-hints {
+  font-size: 10px;
+  color: var(--text-soft);
+  margin-top: 2px;
+}
+
+.hud-controls-strip {
+  position: absolute;
+  left: 16px;
+  bottom: 14px;
+  z-index: 14;
+  padding: 6px 10px;
+  font-size: 10px;
+  color: var(--text-soft);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  max-width: min(560px, 44vw);
+  pointer-events: none;
+}
+
+.hud-controls-strip strong {
+  color: var(--frame-gold);
 }
