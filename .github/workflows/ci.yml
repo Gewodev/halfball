@@ -1,0 +1,29 @@
+name: CI Validation & Tests
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  validate:
+    name: Validate HTML, APIs & Smoke Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run static validation & secret scan
+        run: node scripts/validate.mjs
+
+      - name: Run smoke tests
+        run: node --test tests/smoke.test.mjs
+
+      - name: Verify production build script
+        run: node scripts/generate-config.mjs --dist

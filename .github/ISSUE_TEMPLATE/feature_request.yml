@@ -1,0 +1,27 @@
+name: Solicitud de Funcionalidad
+description: Propón una mejora, nuevo modo de juego o ajuste técnico para HalfBall.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Resumen de la propuesta
+      description: ¿Qué funcionalidad te gustaría añadir?
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Categoría
+      options:
+        - Jugabilidad y Físicas
+        - Multijugador y APIs
+        - IA y Formaciones
+        - Audio y Gráficos Pixel-Art
+        - Documentación / DX
+  - type: textarea
+    id: details
+    attributes:
+      label: Detalles técnicos o criterios de aceptación
+      description: Explica cómo debería comportarse y si afecta al modo online o local.

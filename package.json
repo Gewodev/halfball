@@ -1,0 +1,39 @@
+{
+  "name": "halfball",
+  "version": "1.0.0",
+  "description": "HalfBall — Pixel Football Arcade HTML5 Canvas game (1v1 up to 6v6, AI Goalkeepers, Procedural Web Audio, and Firebase Online Multiplayer).",
+  "private": false,
+  "type": "module",
+  "scripts": {
+    "dev": "npx --yes serve . -l 3000",
+    "config:build": "node scripts/generate-config.mjs",
+    "build": "node scripts/generate-config.mjs --dist",
+    "validate": "node scripts/validate.mjs",
+    "test": "node --test tests/smoke.test.mjs",
+    "check": "node scripts/validate.mjs && node --test tests/smoke.test.mjs"
+  },
+  "keywords": [
+    "html5-game",
+    "canvas",
+    "pixel-art",
+    "football",
+    "soccer",
+    "arcade",
+    "web-audio-api",
+    "firebase-realtime-database",
+    "multiplayer"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Gewodev/halfball.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Gewodev/halfball/issues"
+  },
+  "homepage": "https://github.com/Gewodev/halfball#readme",
+  "author": "Gewodev",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

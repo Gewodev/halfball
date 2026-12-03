@@ -1,0 +1,42 @@
+name: Reporte de Error (Bug)
+description: Reporta un fallo en jugabilidad, físicas, audio, IA o multijugador online.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Gracias por ayudarnos a mejorar HalfBall. Describe el problema con el mayor detalle posible.
+  - type: textarea
+    id: description
+    attributes:
+      label: Descripción del error
+      description: ¿Qué ocurrió y qué esperabas que pasara?
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Modo de juego / Área afectada
+      options:
+        - Local Offline (1v1 - 6v6)
+        - Multijugador Online (Firebase)
+        - IA / Arqueros
+        - Audio Procedural (Web Audio)
+        - Interfaz / Controles
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducir
+      placeholder: |
+        1. Ir a...
+        2. Configurar...
+        3. Presionar...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Navegador y Sistema Operativo
+      placeholder: "Ej. Chrome 131 / Windows 11"
