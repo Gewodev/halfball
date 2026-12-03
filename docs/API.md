@@ -12,7 +12,7 @@ HalfBall utiliza el SDK **Firebase v13.4.0 (compat)** para salas multijugador po
 
 El cliente **nunca** incluye llaves privadas ni configuraciones de producción quemadas en el repositorio público. `resolveFirebaseConfig()` busca la configuración en el siguiente orden de prioridad:
 
-1. `window.HALFBALL_FIREBASE_CONFIG` (inyectado desde `.env` mediante `npm run build` o `config/firebase.config.js`).
+1. `window.HALFBALL_FIREBASE_CONFIG` (inyectado desde `.env` mediante `pnpm run build` o `config/firebase.config.js`).
 2. `localStorage.getItem('halfball_firebase_config')` (configurado en tiempo de ejecución desde el panel **FIREBASE API CONFIG** dentro de `ONLINE MULTIPLAYER`).
 3. Sin credenciales → HalfBall opera en **modo offline** sin errores de red ni de consola.
 

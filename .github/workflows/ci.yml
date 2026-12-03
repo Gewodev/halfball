@@ -14,16 +14,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Run static validation & secret scan
-        run: node scripts/validate.mjs
-
-      - name: Run smoke tests
-        run: node --test tests/smoke.test.mjs
+      - name: Run static validation, secret scan & smoke tests
+        run: pnpm run check
 
       - name: Verify production build script
-        run: node scripts/generate-config.mjs --dist
+        run: pnpm run build

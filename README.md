@@ -145,7 +145,7 @@ Abre `index.html` directamente en tu navegador o inicia un servidor local. Si no
   ```bash
   cp .env.example .env
   # Edita .env con tus credenciales reales (nunca lo subas a Git)
-  npm run build
+  pnpm run build
   ```
   Esto genera `dist/index.html` con `window.HALFBALL_FIREBASE_CONFIG` inyectado para despliegue.
 - **Opción C — GitHub Actions Secrets (`pages.yml`)**:
@@ -171,11 +171,11 @@ Requisitos: navegador moderno y **Node.js `>= 20`** (solo necesario para validac
 git clone https://github.com/Gewodev/halfball.git
 cd halfball
 
-# 2. Validar código, integridad DOM, secretos y tests
-npm run check
+# 2. Validar código, integridad DOM, secretos y tests con pnpm
+pnpm run check
 
 # 3. Servir localmente (o abrir index.html directamente en el navegador)
-npm run dev
+pnpm run dev
 ```
 
 ---

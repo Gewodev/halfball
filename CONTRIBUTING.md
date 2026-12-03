@@ -22,6 +22,6 @@
 3. Nunca incluyas claves reales en `.env`, `config/firebase.config.js` ni en `index.html`.
 4. Ejecuta las validaciones locales antes de subir cambios:
    ```bash
-   npm run check
+   pnpm run check
    ```
 5. Abre un Pull Request apuntando a `develop` usando la plantilla oficial.

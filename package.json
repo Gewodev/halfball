@@ -4,13 +4,14 @@
   "description": "HalfBall — Pixel Football Arcade HTML5 Canvas game (1v1 up to 6v6, AI Goalkeepers, Procedural Web Audio, and Firebase Online Multiplayer).",
   "private": false,
   "type": "module",
+  "packageManager": "pnpm@11.2.2",
   "scripts": {
-    "dev": "npx --yes serve . -l 3000",
+    "dev": "pnpm dlx serve . -l 3000",
     "config:build": "node scripts/generate-config.mjs",
     "build": "node scripts/generate-config.mjs --dist",
     "validate": "node scripts/validate.mjs",
     "test": "node --test tests/smoke.test.mjs",
-    "check": "node scripts/validate.mjs && node --test tests/smoke.test.mjs"
+    "check": "pnpm run validate && pnpm test"
   },
   "keywords": [
     "html5-game",
