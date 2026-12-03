@@ -19,9 +19,11 @@ import { openStoryModal } from './ui/storyModal.js';
 import { openLocalModal } from './ui/localModal.js';
 import { openOnlineModal } from './ui/onlineModal.js';
 import { openSettingsModal } from './ui/settingsModal.js';
+import { attachModalDismiss, parseInviteRoomCode } from './ui/modalUtils.js';
 import { showToast } from './ui/toast.js';
 
 const mainCanvas = document.getElementById('gameCanvas');
+const bootSplash = document.getElementById('boot-splash');
 const authContainer = document.getElementById('auth-screen');
 const hubContainer = document.getElementById('hub-screen');
 const hudContainer = document.getElementById('hud-root');
@@ -33,6 +35,7 @@ const uiPrefs = {
 
 let appView = 'AUTH'; // 'AUTH' | 'HUB' | 'MATCH'
 let lastRewardInfo = null;
+let pendingInviteCode = parseInviteRoomCode(window.location.search);
 let hudCtrl = null;
 let hubCtrl = null;
 let authCtrl = null;
@@ -85,6 +88,40 @@ const engine = new GameEngine({
   }
 });
 
+function openLogoutConfirm() {
+  let detach = null;
+  const closeConfirm = () => {
+    detach?.();
+    detach = null;
+    modalRoot.classList.add('hidden');
+    modalRoot.setAttribute('aria-hidden', 'true');
+  };
+
+  modalRoot.classList.remove('hidden');
+  modalRoot.setAttribute('aria-hidden', 'false');
+  modalRoot.innerHTML = `
+    <div class="px-panel" style="width:min(400px,92vw);padding:20px;display:flex;flex-direction:column;gap:12px;text-align:center;">
+      <div style="font-family:var(--font-display);font-size:14px;color:var(--frame-gold);">¿CERRAR SESIÓN?</div>
+      <p style="font-size:12px;color:var(--text-soft);line-height:1.5;">
+        Saldrás de tu cuenta <strong>${profileStore.activeProfile?.username || ''}</strong> y volverás a la pantalla de inicio.
+      </p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <button id="cfm-cancel" class="px-btn px-btn-slate" type="button">CANCELAR</button>
+        <button id="cfm-logout" class="px-btn px-btn-red" type="button">CERRAR SESIÓN</button>
+      </div>
+    </div>
+  `;
+
+  detach = attachModalDismiss(modalRoot, closeConfirm);
+  modalRoot.querySelector('#cfm-cancel').addEventListener('click', () => { sound.uiClick(); closeConfirm(); });
+  modalRoot.querySelector('#cfm-logout').addEventListener('click', async () => {
+    sound.uiClick();
+    closeConfirm();
+    await profileStore.logout();
+    setAppView('AUTH');
+  });
+}
+
 function setAppView(next) {
   appView = next;
   authContainer.classList.toggle('hidden', next !== 'AUTH');
@@ -92,6 +129,22 @@ function setAppView(next) {
   if (next === 'HUB') hubCtrl?.refresh();
   if (next === 'AUTH') authCtrl?.refresh();
   hudCtrl?.sync();
+
+  if (next === 'HUB' && pendingInviteCode) {
+    const code = pendingInviteCode;
+    pendingInviteCode = null;
+    try {
+      const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+      window.history?.replaceState?.(null, '', cleanUrl);
+    } catch {
+      // ignore history errors
+    }
+    openOnlineModal(modalRoot, {
+      autoJoinCode: code,
+      onStartMultiplayerMatch: startMultiplayerMatch,
+      onClose: () => hubCtrl?.refresh()
+    });
+  }
 }
 
 function triggerLocalAction(action) {
@@ -215,6 +268,11 @@ hubCtrl = mountHubScreen(hubContainer, {
   onLogout: async () => {
     await profileStore.logout();
     setAppView('AUTH');
+  },
+  onRequestLogout: openLogoutConfirm,
+  onUpgradeGuest: () => {
+    setAppView('AUTH');
+    authCtrl?.openRegister?.();
   },
   onOpenLocker: () => openLockerModal(modalRoot, { onClose: () => hubCtrl.refresh() }),
   onOpenPowers: () => openPowersModal(modalRoot, { onClose: () => hubCtrl.refresh() }),
@@ -378,15 +436,19 @@ function loop(ts) {
 }
 
 async function bootstrap() {
-  await databaseManager.init();
-  profileStore.onPasswordRecovery(() => {
-    setAppView('AUTH');
-    authCtrl?.openRecovery?.();
-    showToast('Define tu nueva contraseña para completar la recuperación.');
-  });
-  await multiplayer.autoSelectBestTransport();
-  const restored = await profileStore.restoreSession();
-  setAppView(restored ? 'HUB' : 'AUTH');
+  try {
+    await databaseManager.init();
+    profileStore.onPasswordRecovery(() => {
+      setAppView('AUTH');
+      authCtrl?.openRecovery?.();
+      showToast('Define tu nueva contraseña para completar la recuperación.');
+    });
+    await multiplayer.autoSelectBestTransport();
+    const restored = await profileStore.restoreSession();
+    setAppView(restored ? 'HUB' : 'AUTH');
+  } finally {
+    bootSplash?.classList.add('hidden');
+  }
   requestAnimationFrame(loop);
 }
 

@@ -6,6 +6,7 @@ import { multiplayer } from '../services/multiplayer.js';
 import { profileStore } from '../services/profileStore.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
+import { attachModalDismiss } from './modalUtils.js';
 import { showToast } from './toast.js';
 
 const ACTIONS = [
@@ -27,8 +28,12 @@ export function openSettingsModal(modalRoot, engineConfig, uiPrefs, { onSave, on
   let touchPad = Boolean(uiPrefs.touchPad);
   let volume = Math.round(sound.volume * 100);
   let muted = sound.muted;
+  let showAdvancedNet = false;
+  let detachDismiss = null;
 
   const closeModal = () => {
+    detachDismiss?.();
+    detachDismiss = null;
     window.removeEventListener('keydown', keyCapture, true);
     modalRoot.classList.add('hidden');
     modalRoot.setAttribute('aria-hidden', 'true');
@@ -47,6 +52,7 @@ export function openSettingsModal(modalRoot, engineConfig, uiPrefs, { onSave, on
     render();
   };
   window.addEventListener('keydown', keyCapture, true);
+  detachDismiss = attachModalDismiss(modalRoot, closeModal, () => Boolean(listening));
 
   const render = () => {
     const rtCfg = resolveRuntimeConfig();
@@ -64,7 +70,7 @@ export function openSettingsModal(modalRoot, engineConfig, uiPrefs, { onSave, on
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button id="set-tab-ctrl" class="px-btn px-btn-sm ${activeTab === 'controls' ? 'px-btn-gold' : 'px-btn-slate'}" type="button">CONTROLES</button>
             <button id="set-tab-audio" class="px-btn px-btn-sm ${activeTab === 'audio' ? 'px-btn-gold' : 'px-btn-slate'}" type="button">AUDIO &amp; PANTALLA</button>
-            <button id="set-tab-db" class="px-btn px-btn-sm ${activeTab === 'database' ? 'px-btn-gold' : 'px-btn-slate'}" type="button">BASE DE DATOS &amp; RED</button>
+            <button id="set-tab-db" class="px-btn px-btn-sm ${activeTab === 'database' ? 'px-btn-gold' : 'px-btn-slate'}" type="button">CUENTA &amp; SERVIDOR</button>
             <button id="set-close" class="px-btn px-btn-red px-btn-sm" type="button">X</button>
           </div>
         </div>
@@ -139,29 +145,37 @@ export function openSettingsModal(modalRoot, engineConfig, uiPrefs, { onSave, on
           ${activeTab === 'database' ? `
             <div class="cards-grid-2">
               <div class="px-subcard" style="display:flex;flex-direction:column;gap:10px;">
-                <div style="font-size:12px;color:var(--frame-gold);">CUENTA &amp; ADAPTADOR DE BD</div>
+                <div style="font-size:12px;color:var(--frame-gold);">TU CUENTA</div>
                 <div style="font-size:11px;color:var(--text-soft);line-height:1.6;">
                   <div><strong>Usuario:</strong> ${profile?.username || '-'}</div>
                   <div><strong>Correo:</strong> ${profile?.email || 'Invitado'}</div>
                   <div><strong>Verificación:</strong> ${profile?.authProvider === 'guest' ? 'Invitado' : (profile?.emailVerified ? 'Correo Verificado' : 'Pendiente')}</div>
-                  <div><strong>Proyecto Supabase:</strong> fceuhmmcbuityzxuwipr</div>
-                  <div><strong>Adaptador activo:</strong> ${databaseManager.providerName.toUpperCase()}</div>
-                </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                  ${['auto', 'supabase', 'local'].map(m => `<button type="button" class="px-btn px-btn-sm ${databaseManager.providerMode === m ? 'px-btn-gold' : 'px-btn-slate'}" data-db-mode="${m}">${m.toUpperCase()}</button>`).join('')}
+                  <div><strong>Guardado activo:</strong> ${databaseManager.isSupabaseActive ? 'Nube en línea' : 'Local en navegador'}</div>
                 </div>
                 <button id="set-logout-btn" class="px-btn px-btn-red px-btn-sm" type="button">CERRAR SESIÓN</button>
               </div>
 
               <div class="px-subcard" style="display:flex;flex-direction:column;gap:8px;">
-                <div style="font-size:12px;color:var(--frame-gold);">SUPABASE + COLYSEUS</div>
-                <input id="set-sb-url" class="px-input" style="font-size:11px;padding:7px;" value="${rtCfg.supabaseUrl}" placeholder="https://tu-proyecto.supabase.co" />
-                <input id="set-sb-key" class="px-input" style="font-size:11px;padding:7px;" value="${rtCfg.supabaseAnonKey}" placeholder="Supabase Anon Key" />
-                <input id="set-col-url" class="px-input" style="font-size:11px;padding:7px;" value="${rtCfg.colyseusUrl}" placeholder="ws://localhost:2567" />
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                  <button id="set-db-save" class="px-btn px-btn-sky px-btn-sm" type="button">CONECTAR</button>
-                  <button id="set-db-clear" class="px-btn px-btn-red px-btn-sm" type="button">LIMPIAR</button>
+                <div style="font-size:12px;color:var(--frame-gold);">ESTADO DEL SERVIDOR</div>
+                <div style="font-size:11px;color:var(--text-soft);line-height:1.55;">
+                  <div><strong>Nube:</strong> ${databaseManager.isSupabaseActive ? 'Conectado' : 'Modo Local'}</div>
+                  <div><strong>Sala 10v10:</strong> ${multiplayer.colyseusOnline ? 'Disponible' : 'Canal Nube / LAN'}</div>
                 </div>
+                <button id="set-toggle-adv" class="px-btn px-btn-slate px-btn-sm" type="button">
+                  ${showAdvancedNet ? 'OCULTAR OPCIONES AVANZADAS' : 'OPCIONES AVANZADAS DE SERVIDOR'}
+                </button>
+                ${showAdvancedNet ? `
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+                    ${['auto', 'supabase', 'local'].map(m => `<button type="button" class="px-btn px-btn-sm ${databaseManager.providerMode === m ? 'px-btn-gold' : 'px-btn-slate'}" data-db-mode="${m}">${m.toUpperCase()}</button>`).join('')}
+                  </div>
+                  <input id="set-sb-url" class="px-input" style="font-size:11px;padding:7px;" value="${rtCfg.supabaseUrl}" placeholder="https://fceuhmmcbuityzxuwipr.supabase.co" />
+                  <input id="set-sb-key" class="px-input" style="font-size:11px;padding:7px;" value="${rtCfg.supabaseAnonKey}" placeholder="Supabase Anon Key" />
+                  <input id="set-col-url" class="px-input" style="font-size:11px;padding:7px;" value="${rtCfg.colyseusUrl}" placeholder="ws://localhost:2567" />
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <button id="set-db-save" class="px-btn px-btn-sky px-btn-sm" type="button">CONECTAR</button>
+                    <button id="set-db-clear" class="px-btn px-btn-red px-btn-sm" type="button">LIMPIAR</button>
+                  </div>
+                ` : ''}
               </div>
             </div>
           ` : ''}
@@ -202,6 +216,11 @@ export function openSettingsModal(modalRoot, engineConfig, uiPrefs, { onSave, on
     });
 
     modalRoot.querySelector('#set-logout-btn')?.addEventListener('click', () => { sound.uiClick(); closeModal(); onLogout(); });
+    modalRoot.querySelector('#set-toggle-adv')?.addEventListener('click', () => {
+      sound.uiClick();
+      showAdvancedNet = !showAdvancedNet;
+      render();
+    });
 
     modalRoot.querySelector('#set-db-save')?.addEventListener('click', async () => {
       sound.uiClick();

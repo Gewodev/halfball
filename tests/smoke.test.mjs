@@ -19,10 +19,13 @@ import { GameEngine } from '../src/engine/simulation.js';
 import { DEFAULT_SUPABASE_URL, isValidSupabaseConfig } from '../src/services/db/config.js';
 import { databaseManager } from '../src/services/db/index.js';
 import {
+  createDefaultProfile,
   evaluatePasswordStrength,
   validateEmail,
   validateUsername
 } from '../src/services/db/localAdapter.js';
+import { mergeGuestProgress } from '../src/services/profileStore.js';
+import { parseInviteRoomCode } from '../src/ui/modalUtils.js';
 import { HalfBallRoom } from '../server/src/rooms/HalfBallRoom.mjs';
 import { createHalfBallServer } from '../server/src/index.mjs';
 
@@ -166,4 +169,49 @@ test('hold-to-charge shot boosts power, auto-releases at cap, and gamepad polls 
 
   assert.equal(getConnectedGamepadName(), null);
   assert.doesNotThrow(() => pollGamepad(engine, { active: false }, {}));
+});
+
+test('guest progress merges cleanly into registered profile and invite room parser validates codes', () => {
+  const guest = createDefaultProfile({
+    id: 'guest_local',
+    username: 'INVITADO_PRO',
+    authProvider: 'guest'
+  });
+  guest.coins = 520;
+  guest.xp = 300;
+  guest.wins = 3;
+  guest.goalsScored = 9;
+  guest.unlockedJerseys.push('golden_king');
+  guest.unlockedPowers.push('fire_shot');
+  guest.equippedPowerId = 'fire_shot';
+  guest.story.highestUnlocked = 3;
+  guest.story.stars = { '1': 3, '2': 2 };
+
+  const target = createDefaultProfile({
+    id: 'user_real',
+    username: 'JUGADOR1',
+    email: 'jugador1@correo.com',
+    authProvider: 'supabase-email',
+    emailVerified: true
+  });
+
+  const merged = mergeGuestProgress(target, guest);
+  assert.equal(merged.authProvider, 'supabase-email');
+  assert.equal(merged.coins, 520);
+  assert.equal(merged.xp, 300);
+  assert.equal(merged.level, 2);
+  assert.equal(merged.wins, 3);
+  assert.equal(merged.goalsScored, 9);
+  assert.ok(merged.unlockedJerseys.includes('golden_king'));
+  assert.ok(merged.unlockedPowers.includes('fire_shot'));
+  assert.equal(merged.equippedPowerId, 'fire_shot');
+  assert.equal(merged.story.highestUnlocked, 3);
+  assert.equal(merged.story.stars['1'], 3);
+  assert.equal(merged.story.stars['2'], 2);
+
+  assert.equal(parseInviteRoomCode('?room=ab23cd45'), 'AB23CD45');
+  assert.equal(parseInviteRoomCode('?foo=1&join=xy89zw23'), 'XY89ZW23');
+  assert.equal(parseInviteRoomCode('?room=invalid'), null);
+  assert.equal(parseInviteRoomCode('?room=1234567O'), null);
+  assert.equal(parseInviteRoomCode(''), null);
 });

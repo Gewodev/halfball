@@ -2,18 +2,24 @@ import { PACKS_CATALOG, POWERS_CATALOG, REDEEM_CODES, getPowerById } from '../da
 import { profileStore } from '../services/profileStore.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
+import { attachModalDismiss } from './modalUtils.js';
 import { showToast } from './toast.js';
 
 export function openPowersModal(modalRoot, { onClose }) {
   let activeTab = 'powers'; // 'powers' | 'packs' | 'redeem'
   let selectedPowerId = profileStore.activeProfile?.equippedPowerId || 'lightning_dash';
   let lastPackReward = null;
+  let detachDismiss = null;
 
   const closeModal = () => {
+    detachDismiss?.();
+    detachDismiss = null;
     modalRoot.classList.add('hidden');
     modalRoot.setAttribute('aria-hidden', 'true');
     onClose?.();
   };
+
+  detachDismiss = attachModalDismiss(modalRoot, closeModal);
 
   const render = () => {
     const profile = profileStore.activeProfile;

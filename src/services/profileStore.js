@@ -4,6 +4,79 @@ import { STORY_PHASES } from '../data/story.js';
 import { databaseManager } from './db/index.js';
 import { createDefaultProfile, normalizeProfile } from './db/localAdapter.js';
 
+const PENDING_GUEST_MERGE_KEY = 'halfball_pending_guest_merge';
+
+export function mergeGuestProgress(targetProfile, guestProfile) {
+  if (!guestProfile || guestProfile.authProvider !== 'guest') {
+    return targetProfile;
+  }
+  const base = normalizeProfile(targetProfile, targetProfile?.id);
+  const unlockedJerseys = [...new Set([...(base.unlockedJerseys || []), ...(guestProfile.unlockedJerseys || [])])];
+  const unlockedBoots = [...new Set([...(base.unlockedBoots || []), ...(guestProfile.unlockedBoots || [])])];
+  const unlockedPowers = [...new Set([...(base.unlockedPowers || []), ...(guestProfile.unlockedPowers || [])])];
+  const redeemedCodes = [...new Set([...(base.redeemedCodes || []), ...(guestProfile.redeemedCodes || [])])];
+
+  const mergedStars = { ...(base.story?.stars || {}) };
+  for (const [phaseId, stars] of Object.entries(guestProfile.story?.stars || {})) {
+    mergedStars[phaseId] = Math.max(Number(mergedStars[phaseId] || 0), Number(stars || 0));
+  }
+
+  const nextXp = (base.xp || 0) + (guestProfile.xp || 0);
+  const equippedPowerId = unlockedPowers.includes(guestProfile.equippedPowerId)
+    ? guestProfile.equippedPowerId
+    : base.equippedPowerId;
+
+  return normalizeProfile({
+    ...base,
+    coins: Math.max(base.coins || 0, guestProfile.coins || 0),
+    xp: nextXp,
+    level: 1 + Math.floor(nextXp / 250),
+    wins: (base.wins || 0) + (guestProfile.wins || 0),
+    goalsScored: (base.goalsScored || 0) + (guestProfile.goalsScored || 0),
+    outfit: { ...base.outfit, ...(guestProfile.outfit || {}) },
+    unlockedJerseys,
+    unlockedBoots,
+    unlockedPowers,
+    equippedPowerId,
+    redeemedCodes,
+    story: {
+      highestUnlocked: Math.max(base.story?.highestUnlocked || 1, guestProfile.story?.highestUnlocked || 1),
+      stars: mergedStars
+    }
+  }, base.id);
+}
+
+function readPendingGuestStash() {
+  try {
+    const raw = typeof window !== 'undefined' && window.localStorage
+      ? window.localStorage.getItem(PENDING_GUEST_MERGE_KEY)
+      : null;
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingGuestStash(guestProfile, email) {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(PENDING_GUEST_MERGE_KEY, JSON.stringify({ guest: guestProfile, email }));
+    }
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function clearPendingGuestStash() {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(PENDING_GUEST_MERGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 class ProfileStore {
   constructor() {
     this.activeProfile = null;
@@ -19,11 +92,24 @@ class ProfileStore {
     this.listeners.forEach(fn => fn(this.activeProfile));
   }
 
+  async applyPendingGuestMergeIfAny(profile) {
+    if (!profile || profile.authProvider === 'guest') return profile;
+    const stash = readPendingGuestStash();
+    if (!stash?.guest) return profile;
+    if (stash.email && profile.email && stash.email !== profile.email) return profile;
+    clearPendingGuestStash();
+    return mergeGuestProgress(profile, stash.guest);
+  }
+
   async restoreSession() {
     const restored = await databaseManager.active.restoreSession();
     if (restored) {
-      this.activeProfile = normalizeProfile(restored, restored.id);
-      this.emit();
+      let next = normalizeProfile(restored, restored.id);
+      const merged = await this.applyPendingGuestMergeIfAny(next);
+      const hadMerge = merged !== next;
+      this.activeProfile = merged;
+      if (hadMerge) await this.commitProfile();
+      else this.emit();
       return this.activeProfile;
     }
     if (databaseManager.isSupabaseActive) {
@@ -48,12 +134,23 @@ class ProfileStore {
   }
 
   async register({ username, email, password }) {
+    const priorGuest = this.activeProfile?.authProvider === 'guest'
+      ? JSON.parse(JSON.stringify(this.activeProfile))
+      : null;
+
     const res = await databaseManager.active.register({ username, email, password });
     if (res?.requiresEmailVerification) {
+      if (priorGuest) writePendingGuestStash(priorGuest, res.email);
       return { requiresEmailVerification: true, email: res.email, profile: null };
     }
+
     const rawProfile = res?.profile || res;
-    this.activeProfile = normalizeProfile(rawProfile, rawProfile.id);
+    let nextProfile = normalizeProfile(rawProfile, rawProfile.id);
+    if (priorGuest) {
+      nextProfile = mergeGuestProgress(nextProfile, priorGuest);
+      clearPendingGuestStash();
+    }
+    this.activeProfile = nextProfile;
     await this.commitProfile();
     return {
       requiresEmailVerification: false,
@@ -64,7 +161,9 @@ class ProfileStore {
 
   async login({ email, password }) {
     const profile = await databaseManager.active.login({ email, password });
-    this.activeProfile = normalizeProfile(profile, profile.id);
+    let nextProfile = normalizeProfile(profile, profile.id);
+    nextProfile = await this.applyPendingGuestMergeIfAny(nextProfile);
+    this.activeProfile = nextProfile;
     await this.commitProfile();
     return this.activeProfile;
   }

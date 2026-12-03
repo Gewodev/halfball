@@ -13,8 +13,19 @@
     <!-- FULLSCREEN CANVAS STAGE -->
     <canvas id="gameCanvas"></canvas>
 
+    <!-- INSTANT BOOT SPLASH (PREVENTS LOGIN FLASH ON SAVED SESSIONS) -->
+    <div id="boot-splash" class="screen-layer boot-splash" aria-label="Cargando HalfBall">
+      <div class="px-panel boot-splash-card">
+        <div class="boot-splash-title">HALF<span>BALL</span></div>
+        <div class="boot-splash-sub">CARGANDO ESTADIO...</div>
+        <div class="px-progress" style="width:240px;">
+          <div class="px-progress-fill boot-splash-bar"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- AUTH / LANDING OVERLAY -->
-    <section id="auth-screen" class="screen-layer" aria-label="Inicio de sesión HalfBall"></section>
+    <section id="auth-screen" class="screen-layer hidden" aria-label="Inicio de sesión HalfBall"></section>
 
     <!-- MAIN HUB (EXACT IMAGE #5 WIREFRAME) -->
     <section id="hub-screen" class="screen-layer hidden" aria-label="Menú principal HalfBall"></section>

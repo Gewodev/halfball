@@ -2,9 +2,11 @@ import { BOT_DIFFICULTIES, GAME_MODES, MAX_FIELD_PER_TEAM, TARGET_SCORES, TEAM_P
 import { getSquadStats } from '../engine/formations.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
+import { attachModalDismiss } from './modalUtils.js';
 
 export function openLocalModal(modalRoot, currentConfig, { onStartMatch, onClose }) {
   const draft = { ...currentConfig };
+  let detachDismiss = null;
 
   const clampSquad = () => {
     const p1L = draft.p1Team === 'LEFT' ? 1 : 0;
@@ -19,10 +21,14 @@ export function openLocalModal(modalRoot, currentConfig, { onStartMatch, onClose
   clampSquad();
 
   const closeModal = () => {
+    detachDismiss?.();
+    detachDismiss = null;
     modalRoot.classList.add('hidden');
     modalRoot.setAttribute('aria-hidden', 'true');
     onClose?.();
   };
+
+  detachDismiss = attachModalDismiss(modalRoot, closeModal);
 
   const render = () => {
     const stats = getSquadStats(draft);

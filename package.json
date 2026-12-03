@@ -1,6 +1,6 @@
 {
   "name": "halfball",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "HalfBall — Fullscreen Pixel Football Arcade RPG & Online/LAN Multiplayer (Supabase + Colyseus 10v10 + BroadcastChannel LAN).",
   "private": false,
   "type": "module",

@@ -1,7 +1,5 @@
-import { clearRuntimeConfig, isValidSupabaseConfig, resolveRuntimeConfig, saveRuntimeConfig } from '../services/db/config.js';
 import { databaseManager } from '../services/db/index.js';
 import { evaluatePasswordStrength } from '../services/db/localAdapter.js';
-import { multiplayer } from '../services/multiplayer.js';
 import { profileStore } from '../services/profileStore.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
@@ -9,11 +7,11 @@ import { showToast } from './toast.js';
 
 export function mountAuthScreen(container, { onAuthenticated }) {
   let mode = 'login'; // 'login' | 'register' | 'verify' | 'forgot' | 'recovery'
-  let showApiDrawer = false;
   let pendingEmail = '';
   let showPassword = false;
   let unconfirmedLoginEmail = '';
   let cooldownUntil = 0;
+  let busy = false;
 
   const updateStrengthUi = (pw) => {
     const fill = container.querySelector('#auth-pw-fill');
@@ -32,10 +30,10 @@ export function mountAuthScreen(container, { onAuthenticated }) {
   };
 
   const render = () => {
-    const rtCfg = resolveRuntimeConfig();
     const isSupa = databaseManager.isSupabaseActive;
-    const dbBadgeLabel = isSupa ? 'SUPABASE POSTGRES CONECTADO' : 'BASE LOCAL + LAN ACTIVA';
+    const statusPillLabel = isSupa ? 'SERVIDOR EN LÍNEA' : 'MODO LOCAL + LAN';
     const pwType = showPassword ? 'text' : 'password';
+    const hasGuestSession = profileStore.activeProfile?.authProvider === 'guest';
 
     container.innerHTML = `
       <div class="auth-overlay">
@@ -47,13 +45,13 @@ export function mountAuthScreen(container, { onAuthenticated }) {
           <h1 class="auth-title">HALF<span>BALL</span></h1>
           <p class="auth-subtitle">
             Domina el estadio en <strong>Modo Historia</strong> con poderes especiales, personaliza camiseta y zapatos,
-            o juega en tiempo real con <strong>Colyseus (hasta 10 vs 10)</strong> y <strong>Modo LAN</strong> automático.
+            o juega en tiempo real con hasta <strong>10 vs 10 Online</strong> y <strong>Modo LAN</strong> automático.
           </p>
           <div class="auth-feature-pills">
             <span class="px-badge px-badge-gold">${icon('star', 13, '#ffe066')} 6 FASES HISTORIA</span>
             <span class="px-badge px-badge-purple">${icon('bolt', 13, '#da77f2')} PODERES Y SOBRES</span>
-            <span class="px-badge px-badge-sky">${icon('globe', 13, '#66d9e8')} COLYSEUS 10v10 + LAN</span>
-            <span class="px-badge px-badge-green">${icon('shield', 13, '#69db7c')} ${dbBadgeLabel}</span>
+            <span class="px-badge px-badge-sky">${icon('globe', 13, '#66d9e8')} SALAS 10v10 + LAN</span>
+            <span class="px-badge px-badge-green">${icon('shield', 13, '#69db7c')} ${statusPillLabel}</span>
           </div>
         </div>
 
@@ -70,64 +68,74 @@ export function mountAuthScreen(container, { onAuthenticated }) {
           ` : ''}
 
           ${mode === 'login' ? `
-            <div class="auth-field">
-              <label for="auth-email">CORREO ELECTRÓNICO</label>
-              <input id="auth-email" class="px-input" type="email" placeholder="jugador@correo.com" autocomplete="email" value="${unconfirmedLoginEmail || pendingEmail}" />
-            </div>
-
-            <div class="auth-field">
-              <label for="auth-password">CONTRASEÑA</label>
-              <div class="auth-field-row">
-                <input id="auth-password" class="px-input" type="${pwType}" placeholder="Tu contraseña" autocomplete="current-password" />
-                <button id="auth-toggle-pw" class="px-btn px-btn-slate px-btn-sm" type="button" title="Mostrar u ocultar">${showPassword ? 'OCULTAR' : 'VER'}</button>
+            <form id="auth-form" style="display:flex;flex-direction:column;gap:11px;">
+              <div class="auth-field">
+                <label for="auth-email">CORREO ELECTRÓNICO</label>
+                <input id="auth-email" class="px-input" type="email" placeholder="jugador@correo.com" autocomplete="email" value="${unconfirmedLoginEmail || pendingEmail}" />
               </div>
-            </div>
 
-            <button id="auth-submit-btn" class="px-btn px-btn-green px-btn-lg" type="button">
-              ENTRAR AL ESTADIO
-            </button>
+              <div class="auth-field">
+                <label for="auth-password">CONTRASEÑA</label>
+                <div class="auth-field-row">
+                  <input id="auth-password" class="px-input" type="${pwType}" placeholder="Tu contraseña" autocomplete="current-password" />
+                  <button id="auth-toggle-pw" class="px-btn px-btn-slate px-btn-sm" type="button" title="Mostrar u ocultar">${showPassword ? 'OCULTAR' : 'VER'}</button>
+                </div>
+              </div>
 
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <button id="auth-go-forgot" class="px-btn px-btn-slate px-btn-sm" type="button" style="flex:1;">
-                ¿OLVIDASTE TU CONTRASEÑA?
+              <button id="auth-submit-btn" class="px-btn px-btn-green px-btn-lg" type="submit">
+                ENTRAR AL ESTADIO
               </button>
-              ${unconfirmedLoginEmail ? `
-                <button id="auth-resend-inline" class="px-btn px-btn-gold px-btn-sm" type="button" style="flex:1;">
-                  REENVIAR VERIFICACIÓN
+
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button id="auth-go-forgot" class="px-btn px-btn-slate px-btn-sm" type="button" style="flex:1;">
+                  ¿OLVIDASTE TU CONTRASEÑA?
                 </button>
-              ` : ''}
-            </div>
+                ${unconfirmedLoginEmail ? `
+                  <button id="auth-resend-inline" class="px-btn px-btn-gold px-btn-sm" type="button" style="flex:1;">
+                    REENVIAR VERIFICACIÓN
+                  </button>
+                ` : ''}
+              </div>
+            </form>
           ` : ''}
 
           ${mode === 'register' ? `
-            <div class="auth-field">
-              <label for="auth-username">USERNAME (NOMBRE DE JUGADOR)</label>
-              <input id="auth-username" class="px-input" maxlength="16" placeholder="Ej. CRACK99" autocomplete="nickname" />
-            </div>
+            <form id="auth-form" style="display:flex;flex-direction:column;gap:10px;">
+              ${hasGuestSession ? `
+                <div class="px-panel-parchment" style="padding:8px 10px;font-size:10px;font-weight:700;text-align:center;">
+                  Tu progreso de Invitado (monedas, fases, botines y vestuario) se transferirá automáticamente a tu cuenta.
+                </div>
+              ` : ''}
 
-            <div class="auth-field">
-              <label for="auth-email">CORREO ELECTRÓNICO</label>
-              <input id="auth-email" class="px-input" type="email" placeholder="jugador@correo.com" autocomplete="email" />
-            </div>
-
-            <div class="auth-field">
-              <label for="auth-password">CONTRASEÑA (MÍN. 8 CARACTERES, LETRA Y NÚMERO)</label>
-              <div class="auth-field-row">
-                <input id="auth-password" class="px-input" type="${pwType}" placeholder="Ej. Campeon2026" autocomplete="new-password" />
-                <button id="auth-toggle-pw" class="px-btn px-btn-slate px-btn-sm" type="button">${showPassword ? 'OCULTAR' : 'VER'}</button>
+              <div class="auth-field">
+                <label for="auth-username">USERNAME (NOMBRE DE JUGADOR)</label>
+                <input id="auth-username" class="px-input" maxlength="16" placeholder="Ej. CRACK99" autocomplete="nickname" value="${hasGuestSession && profileStore.activeProfile?.username !== 'INVITADO' ? profileStore.activeProfile.username : ''}" />
               </div>
-              <div class="pw-meter"><div id="auth-pw-fill" class="pw-meter-fill"></div></div>
-              <div id="auth-pw-hint" class="pw-hints">Mínimo 8 caracteres con letras y números.</div>
-            </div>
 
-            <div class="auth-field">
-              <label for="auth-password-confirm">CONFIRMAR CONTRASEÑA</label>
-              <input id="auth-password-confirm" class="px-input" type="${pwType}" placeholder="Repite tu contraseña" autocomplete="new-password" />
-            </div>
+              <div class="auth-field">
+                <label for="auth-email">CORREO ELECTRÓNICO</label>
+                <input id="auth-email" class="px-input" type="email" placeholder="jugador@correo.com" autocomplete="email" />
+              </div>
 
-            <button id="auth-submit-btn" class="px-btn px-btn-green px-btn-lg" type="button">
-              CREAR CUENTA Y VERIFICAR CORREO
-            </button>
+              <div class="auth-field">
+                <label for="auth-password">CONTRASEÑA (MÍN. 8 CARACTERES, LETRA Y NÚMERO)</label>
+                <div class="auth-field-row">
+                  <input id="auth-password" class="px-input" type="${pwType}" placeholder="Ej. Campeon2026" autocomplete="new-password" />
+                  <button id="auth-toggle-pw" class="px-btn px-btn-slate px-btn-sm" type="button">${showPassword ? 'OCULTAR' : 'VER'}</button>
+                </div>
+                <div class="pw-meter"><div id="auth-pw-fill" class="pw-meter-fill"></div></div>
+                <div id="auth-pw-hint" class="pw-hints">Mínimo 8 caracteres con letras y números.</div>
+              </div>
+
+              <div class="auth-field">
+                <label for="auth-password-confirm">CONFIRMAR CONTRASEÑA</label>
+                <input id="auth-password-confirm" class="px-input" type="${pwType}" placeholder="Repite tu contraseña" autocomplete="new-password" />
+              </div>
+
+              <button id="auth-submit-btn" class="px-btn px-btn-green px-btn-lg" type="submit">
+                CREAR CUENTA Y JUGAR
+              </button>
+            </form>
           ` : ''}
 
           ${mode === 'verify' ? `
@@ -147,7 +155,7 @@ export function mountAuthScreen(container, { onAuthenticated }) {
           ` : ''}
 
           ${mode === 'forgot' ? `
-            <div class="px-subcard" style="display:flex;flex-direction:column;gap:10px;">
+            <form id="auth-form" class="px-subcard" style="display:flex;flex-direction:column;gap:10px;">
               <div style="font-family:var(--font-display);font-size:12px;color:var(--frame-gold);">RECUPERAR CONTRASEÑA</div>
               <p style="font-size:11px;color:var(--text-soft);line-height:1.5;">
                 Ingresa el correo de tu cuenta y te enviaremos un enlace seguro para definir una nueva contraseña.
@@ -156,13 +164,13 @@ export function mountAuthScreen(container, { onAuthenticated }) {
                 <label for="auth-forgot-email">CORREO ELECTRÓNICO</label>
                 <input id="auth-forgot-email" class="px-input" type="email" placeholder="jugador@correo.com" value="${pendingEmail}" />
               </div>
-              <button id="auth-forgot-send" class="px-btn px-btn-gold" type="button">ENVIAR ENLACE DE RECUPERACIÓN</button>
+              <button id="auth-forgot-send" class="px-btn px-btn-gold" type="submit">ENVIAR ENLACE DE RECUPERACIÓN</button>
               <button id="auth-back-login" class="px-btn px-btn-slate px-btn-sm" type="button">VOLVER A INICIAR SESIÓN</button>
-            </div>
+            </form>
           ` : ''}
 
           ${mode === 'recovery' ? `
-            <div class="px-subcard" style="display:flex;flex-direction:column;gap:10px;">
+            <form id="auth-form" class="px-subcard" style="display:flex;flex-direction:column;gap:10px;">
               <div style="font-family:var(--font-display);font-size:12px;color:var(--emerald-hi);">NUEVA CONTRASEÑA</div>
               <div class="auth-field">
                 <label for="auth-password">NUEVA CONTRASEÑA</label>
@@ -177,38 +185,18 @@ export function mountAuthScreen(container, { onAuthenticated }) {
                 <label for="auth-password-confirm">CONFIRMAR NUEVA CONTRASEÑA</label>
                 <input id="auth-password-confirm" class="px-input" type="${pwType}" placeholder="Repite la contraseña" autocomplete="new-password" />
               </div>
-              <button id="auth-recovery-save" class="px-btn px-btn-green" type="button">GUARDAR NUEVA CONTRASEÑA</button>
-            </div>
+              <button id="auth-recovery-save" class="px-btn px-btn-green" type="submit">GUARDAR NUEVA CONTRASEÑA</button>
+            </form>
           ` : ''}
 
           <div class="auth-divider">ACCESO RÁPIDO SIN CUENTA</div>
 
           <button id="auth-guest-btn" class="px-btn px-btn-slate px-btn-sm" type="button">
             ${icon('gamepad', 14, '#fff')}
-            <span>ENTRAR RÁPIDO COMO INVITADO</span>
+            <span>${hasGuestSession ? 'VOLVER AL ESTADIO COMO INVITADO' : 'ENTRAR RÁPIDO COMO INVITADO'}</span>
           </button>
 
           <div id="auth-msg" class="auth-status-msg"></div>
-
-          <div style="display:flex;justify-content:center;">
-            <button id="auth-toggle-api" class="px-btn px-btn-slate px-btn-sm" type="button">
-              ${icon('gear', 13, '#66d9e8')}
-              <span>${showApiDrawer ? 'OCULTAR CONEXIÓN DB' : 'CONFIGURAR SUPABASE & COLYSEUS'}</span>
-            </button>
-          </div>
-
-          ${showApiDrawer ? `
-            <div class="px-subcard" style="display:flex;flex-direction:column;gap:8px;">
-              <div style="font-size:10px;color:var(--sky-hi);">Proyecto Supabase HalfBall (fceuhmmcbuityzxuwipr) &amp; Colyseus:</div>
-              <input id="auth-sb-url" class="px-input" style="font-size:11px;padding:7px 9px;" value="${rtCfg.supabaseUrl}" placeholder="https://fceuhmmcbuityzxuwipr.supabase.co" />
-              <input id="auth-sb-key" class="px-input" style="font-size:11px;padding:7px 9px;" value="${rtCfg.supabaseAnonKey}" placeholder="Supabase Anon Public Key" />
-              <input id="auth-col-url" class="px-input" style="font-size:11px;padding:7px 9px;" value="${rtCfg.colyseusUrl}" placeholder="ws://localhost:2567 o wss://tu-app.colyseus.cloud" />
-              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                <button id="auth-db-save" class="px-btn px-btn-sky px-btn-sm" type="button">GUARDAR Y CONECTAR</button>
-                <button id="auth-db-clear" class="px-btn px-btn-red px-btn-sm" type="button">USAR LOCAL</button>
-              </div>
-            </div>
-          ` : ''}
         </div>
       </div>
     `;
@@ -221,13 +209,24 @@ export function mountAuthScreen(container, { onAuthenticated }) {
       }
     };
 
+    const setSubmitBusy = (active, label = '') => {
+      busy = active;
+      const btn = container.querySelector('#auth-submit-btn, #auth-forgot-send, #auth-recovery-save');
+      if (btn) {
+        btn.disabled = active;
+        if (label) btn.textContent = label;
+      }
+    };
+
     const doResend = async (targetEmail) => {
+      if (busy) return;
       const now = Date.now();
       if (now < cooldownUntil) {
         const secs = Math.ceil((cooldownUntil - now) / 1000);
         setMsg(`Espera ${secs}s antes de reenviar otro correo.`, true);
         return;
       }
+      busy = true;
       try {
         setMsg('Reenviando correo de verificación...');
         const res = await profileStore.resendVerificationEmail(targetEmail);
@@ -237,24 +236,23 @@ export function mountAuthScreen(container, { onAuthenticated }) {
       } catch (err) {
         sound.errorBuzz();
         setMsg(err.message || 'No se pudo reenviar el correo.', true);
+      } finally {
+        busy = false;
       }
     };
 
     container.querySelector('#auth-tab-login')?.addEventListener('click', () => {
+      if (busy) return;
       sound.uiClick();
       mode = 'login';
       unconfirmedLoginEmail = '';
       render();
     });
     container.querySelector('#auth-tab-register')?.addEventListener('click', () => {
+      if (busy) return;
       sound.uiClick();
       mode = 'register';
       unconfirmedLoginEmail = '';
-      render();
-    });
-    container.querySelector('#auth-toggle-api').addEventListener('click', () => {
-      sound.uiClick();
-      showApiDrawer = !showApiDrawer;
       render();
     });
 
@@ -275,48 +273,107 @@ export function mountAuthScreen(container, { onAuthenticated }) {
       pwInput.addEventListener('input', (e) => updateStrengthUi(e.target.value));
     }
 
-    container.querySelector('#auth-submit-btn')?.addEventListener('click', async () => {
-      sound.uiClick();
-      const email = container.querySelector('#auth-email').value;
-      const password = container.querySelector('#auth-password').value;
-      const confirmPw = container.querySelector('#auth-password-confirm')?.value || '';
-      const username = container.querySelector('#auth-username')?.value || '';
+    const formEl = container.querySelector('#auth-form');
+    if (formEl) {
+      formEl.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        sound.uiClick();
 
-      if (mode === 'register' && password !== confirmPw) {
-        sound.errorBuzz();
-        setMsg('Las contraseñas no coinciden.', true);
-        return;
-      }
+        if (mode === 'login' || mode === 'register') {
+          const email = container.querySelector('#auth-email').value;
+          const password = container.querySelector('#auth-password').value;
+          const confirmPw = container.querySelector('#auth-password-confirm')?.value || '';
+          const username = container.querySelector('#auth-username')?.value || '';
 
-      try {
-        setMsg(mode === 'register' ? 'Creando cuenta y enviando verificación...' : 'Validando cuenta...');
-        if (mode === 'register') {
-          const res = await profileStore.register({ username, email, password });
-          if (res?.requiresEmailVerification) {
-            pendingEmail = res.email;
-            mode = 'verify';
-            showToast('Revisa tu correo para activar la cuenta');
-            render();
+          if (mode === 'register' && password !== confirmPw) {
+            sound.errorBuzz();
+            setMsg('Las contraseñas no coinciden.', true);
             return;
           }
-        } else {
-          await profileStore.login({ email, password });
-        }
-        showToast('¡Bienvenido al estadio HalfBall!');
-        onAuthenticated();
-      } catch (err) {
-        sound.errorBuzz();
-        if (err.code === 'EMAIL_NOT_CONFIRMED') {
-          unconfirmedLoginEmail = email.trim().toLowerCase();
-          render();
-          setMsg(err.message, true);
+
+          setSubmitBusy(true, mode === 'register' ? 'CREANDO CUENTA...' : 'CONECTANDO...');
+          try {
+            setMsg(mode === 'register' ? 'Creando cuenta...' : 'Validando cuenta...');
+            if (mode === 'register') {
+              const res = await profileStore.register({ username, email, password });
+              if (res?.requiresEmailVerification) {
+                pendingEmail = res.email;
+                mode = 'verify';
+                showToast('Revisa tu correo para activar la cuenta');
+                render();
+                return;
+              }
+            } else {
+              await profileStore.login({ email, password });
+            }
+            showToast('¡Bienvenido al estadio HalfBall!');
+            onAuthenticated();
+          } catch (err) {
+            sound.errorBuzz();
+            if (err.code === 'EMAIL_NOT_CONFIRMED') {
+              unconfirmedLoginEmail = email.trim().toLowerCase();
+              render();
+              setMsg(err.message, true);
+              return;
+            }
+            setMsg(err.message || 'No se pudo iniciar sesión.', true);
+          } finally {
+            setSubmitBusy(false, mode === 'register' ? 'CREAR CUENTA Y JUGAR' : 'ENTRAR AL ESTADIO');
+          }
           return;
         }
-        setMsg(err.message || 'No se pudo iniciar sesión.', true);
-      }
-    });
+
+        if (mode === 'forgot') {
+          const target = container.querySelector('#auth-forgot-email')?.value || '';
+          setSubmitBusy(true, 'ENVIANDO...');
+          try {
+            setMsg('Enviando enlace de recuperación...');
+            const res = await profileStore.sendPasswordReset(target);
+            pendingEmail = target.trim().toLowerCase();
+            setMsg(res?.message || 'Revisa tu correo para recuperar tu contraseña.');
+          } catch (err) {
+            sound.errorBuzz();
+            setMsg(err.message || 'Error al solicitar recuperación.', true);
+          } finally {
+            setSubmitBusy(false, 'ENVIAR ENLACE DE RECUPERACIÓN');
+          }
+          return;
+        }
+
+        if (mode === 'recovery') {
+          const p1 = container.querySelector('#auth-password')?.value || '';
+          const p2 = container.querySelector('#auth-password-confirm')?.value || '';
+          if (p1 !== p2) {
+            sound.errorBuzz();
+            setMsg('Las contraseñas no coinciden.', true);
+            return;
+          }
+          setSubmitBusy(true, 'GUARDANDO...');
+          try {
+            setMsg('Actualizando contraseña...');
+            await profileStore.changePassword(p1);
+            const restored = await profileStore.restoreSession();
+            showToast('Contraseña actualizada');
+            if (restored) {
+              onAuthenticated();
+            } else {
+              mode = 'login';
+              render();
+              setMsg('Contraseña actualizada. Inicia sesión.');
+            }
+          } catch (err) {
+            sound.errorBuzz();
+            setMsg(err.message || 'No se pudo actualizar la contraseña.', true);
+          } finally {
+            setSubmitBusy(false, 'GUARDAR NUEVA CONTRASEÑA');
+          }
+        }
+      });
+    }
 
     container.querySelector('#auth-go-forgot')?.addEventListener('click', () => {
+      if (busy) return;
       sound.uiClick();
       pendingEmail = container.querySelector('#auth-email')?.value.trim() || pendingEmail;
       mode = 'forgot';
@@ -346,82 +403,23 @@ export function mountAuthScreen(container, { onAuthenticated }) {
       render();
     });
 
-    container.querySelector('#auth-forgot-send')?.addEventListener('click', async () => {
+    container.querySelector('#auth-guest-btn').addEventListener('click', async () => {
+      if (busy) return;
       sound.uiClick();
-      const target = container.querySelector('#auth-forgot-email')?.value || '';
-      try {
-        setMsg('Enviando enlace de recuperación...');
-        const res = await profileStore.sendPasswordReset(target);
-        pendingEmail = target.trim().toLowerCase();
-        setMsg(res?.message || 'Revisa tu correo para recuperar tu contraseña.');
-      } catch (err) {
-        sound.errorBuzz();
-        setMsg(err.message || 'Error al solicitar recuperación.', true);
-      }
-    });
-
-    container.querySelector('#auth-recovery-save')?.addEventListener('click', async () => {
-      sound.uiClick();
-      const p1 = container.querySelector('#auth-password')?.value || '';
-      const p2 = container.querySelector('#auth-password-confirm')?.value || '';
-      if (p1 !== p2) {
-        sound.errorBuzz();
-        setMsg('Las contraseñas no coinciden.', true);
+      if (hasGuestSession) {
+        onAuthenticated();
         return;
       }
+      busy = true;
       try {
-        setMsg('Actualizando contraseña...');
-        await profileStore.changePassword(p1);
-        const restored = await profileStore.restoreSession();
-        showToast('Contraseña actualizada');
-        if (restored) {
-          onAuthenticated();
-        } else {
-          mode = 'login';
-          render();
-          setMsg('Contraseña actualizada. Inicia sesión.');
-        }
-      } catch (err) {
-        sound.errorBuzz();
-        setMsg(err.message || 'No se pudo actualizar la contraseña.', true);
+        const preferred = container.querySelector('#auth-username')?.value || 'INVITADO';
+        await profileStore.loginAsGuest(preferred);
+        showToast('Sesión iniciada como Invitado');
+        onAuthenticated();
+      } finally {
+        busy = false;
       }
     });
-
-    container.querySelector('#auth-guest-btn').addEventListener('click', async () => {
-      sound.uiClick();
-      const preferred = container.querySelector('#auth-username')?.value || 'INVITADO';
-      await profileStore.loginAsGuest(preferred);
-      showToast('Sesión iniciada como Invitado');
-      onAuthenticated();
-    });
-
-    if (showApiDrawer) {
-      container.querySelector('#auth-db-save').addEventListener('click', async () => {
-        sound.uiClick();
-        const supabaseUrl = container.querySelector('#auth-sb-url').value.trim();
-        const supabaseAnonKey = container.querySelector('#auth-sb-key').value.trim();
-        const colyseusUrl = container.querySelector('#auth-col-url').value.trim();
-        if (supabaseUrl && !isValidSupabaseConfig({ supabaseUrl, supabaseAnonKey })) {
-          sound.errorBuzz();
-          setMsg('Supabase URL debe iniciar con https:// y llevar Anon Key válida.', true);
-          return;
-        }
-        const saved = saveRuntimeConfig({ supabaseUrl, supabaseAnonKey, colyseusUrl, dbProvider: 'auto' });
-        await databaseManager.init(saved);
-        multiplayer.setColyseusUrl(saved.colyseusUrl);
-        await multiplayer.autoSelectBestTransport();
-        showToast('Configuración guardada');
-        render();
-      });
-
-      container.querySelector('#auth-db-clear').addEventListener('click', async () => {
-        sound.uiClick();
-        clearRuntimeConfig();
-        await databaseManager.switchProvider('local');
-        showToast('Modo Local activado');
-        render();
-      });
-    }
   };
 
   render();
@@ -429,6 +427,11 @@ export function mountAuthScreen(container, { onAuthenticated }) {
     refresh: render,
     openRecovery: () => {
       mode = 'recovery';
+      render();
+    },
+    openRegister: () => {
+      mode = 'register';
+      unconfirmedLoginEmail = '';
       render();
     }
   };

@@ -3,13 +3,20 @@ import { STORY_PHASES } from '../data/story.js';
 import { profileStore } from '../services/profileStore.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
+import { attachModalDismiss } from './modalUtils.js';
 
 export function openStoryModal(modalRoot, { onPlayPhase, onClose }) {
+  let detachDismiss = null;
+
   const closeModal = () => {
+    detachDismiss?.();
+    detachDismiss = null;
     modalRoot.classList.add('hidden');
     modalRoot.setAttribute('aria-hidden', 'true');
     onClose?.();
   };
+
+  detachDismiss = attachModalDismiss(modalRoot, closeModal);
 
   const render = () => {
     const profile = profileStore.activeProfile;

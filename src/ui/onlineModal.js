@@ -1,26 +1,44 @@
 import { GAME_MODES } from '../data/constants.js';
-import { clearRuntimeConfig, isValidSupabaseConfig, resolveRuntimeConfig, saveRuntimeConfig } from '../services/db/config.js';
-import { databaseManager } from '../services/db/index.js';
 import { multiplayer } from '../services/multiplayer.js';
 import { profileStore } from '../services/profileStore.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
+import { attachModalDismiss } from './modalUtils.js';
 import { showToast } from './toast.js';
 
-export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose }) {
+export function openOnlineModal(modalRoot, { autoJoinCode = null, onStartMultiplayerMatch, onClose }) {
   let roomNameDraft = `${profileStore.activeProfile?.username || 'HALFBALL'} ARENA`.slice(0, 18);
   let isPublicDraft = true;
   let maxPlayersDraft = 20;
-  let codeInputDraft = '';
-  let showNetConfig = false;
+  let codeInputDraft = autoJoinCode || '';
   let unsubMp = null;
+  let detachDismiss = null;
+  let closed = false;
+  let autoJoinTried = false;
 
   const closeModal = () => {
+    closed = true;
+    detachDismiss?.();
+    detachDismiss = null;
     if (unsubMp) unsubMp();
     unsubMp = null;
     modalRoot.classList.add('hidden');
     modalRoot.setAttribute('aria-hidden', 'true');
     onClose?.();
+  };
+
+  detachDismiss = attachModalDismiss(modalRoot, closeModal);
+
+  const buildInviteUrl = (code) => {
+    const lanUrls = multiplayer.lanInfo?.suggestedClientUrls || [];
+    const baseLan = lanUrls[0];
+    const baseWeb = (typeof window !== 'undefined' && window.location)
+      ? `${window.location.origin}${window.location.pathname}`
+      : '';
+    const base = baseLan || baseWeb;
+    if (!base) return code;
+    const sep = base.includes('?') ? '&' : '?';
+    return `${base}${sep}room=${code}`;
   };
 
   const render = () => {
@@ -30,9 +48,8 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
     const leftCount = playersList.filter(([, p]) => p.team === 'LEFT').length;
     const rightCount = playersList.filter(([, p]) => p.team === 'RIGHT').length;
     const mode = GAME_MODES[multiplayer.roomConfig.modeIndex] || GAME_MODES[0];
-    const rtCfg = resolveRuntimeConfig();
     const lanUrls = multiplayer.lanInfo?.suggestedClientUrls || [];
-    const colyseusStatusText = multiplayer.colyseusOnline ? 'COLYSEUS ONLINE' : 'COLYSEUS OFFLINE';
+    const onlineBadge = multiplayer.colyseusOnline ? 'SERVIDOR 10v10 LISTO' : 'MODO NUBE / LAN';
 
     modalRoot.classList.remove('hidden');
     modalRoot.setAttribute('aria-hidden', 'false');
@@ -41,35 +58,32 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
         <div class="modal-header">
           <div class="modal-title">
             ${icon('globe', 18, '#66d9e8')}
-            <span>MULTIJUGADOR COLYSEUS 10v10, SUPABASE &amp; LAN</span>
+            <span>MULTIJUGADOR ONLINE 10v10 &amp; LAN</span>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="px-badge ${multiplayer.colyseusOnline ? 'px-badge-green' : 'px-badge-gold'}">${colyseusStatusText}</span>
-            <span class="px-badge ${databaseManager.isSupabaseActive ? 'px-badge-sky' : ''}">DB: ${databaseManager.providerName.toUpperCase()}</span>
+            <span class="px-badge ${multiplayer.colyseusOnline ? 'px-badge-green' : 'px-badge-sky'}">${onlineBadge}</span>
             <button id="onl-close" class="px-btn px-btn-red px-btn-sm" type="button">X</button>
           </div>
         </div>
 
         <div class="modal-body">
-          <!-- TRANSPORT SELECTOR -->
+          <!-- CHANNEL SELECTOR -->
           <div class="px-subcard" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button id="onl-mode-col" class="px-btn px-btn-sm ${t === 'colyseus' ? 'px-btn-gold' : 'px-btn-slate'}" type="button" ${multiplayer.active ? 'disabled' : ''}>
-                COLYSEUS (10v10 PRO / WI-FI)
+                ONLINE 10v10
               </button>
               <button id="onl-mode-sb" class="px-btn px-btn-sm ${t === 'supabase' ? 'px-btn-sky' : 'px-btn-slate'}" type="button" ${multiplayer.active ? 'disabled' : ''}>
-                SUPABASE REALTIME
+                SALA NUBE
               </button>
               <button id="onl-mode-lan" class="px-btn px-btn-sm ${t === 'lan' ? 'px-btn-green' : 'px-btn-slate'}" type="button" ${multiplayer.active ? 'disabled' : ''}>
-                LAN INSTANTÁNEO (0 CONFIG)
+                LAN INSTANTÁNEO
               </button>
             </div>
-            <button id="onl-toggle-cfg" class="px-btn px-btn-sm px-btn-slate" type="button">
-              ${icon('gear', 13, '#66d9e8')} CONEXIÓN
-            </button>
+            <span style="font-size:10px;color:var(--text-muted);">Salas rápidas con código o link directo</span>
           </div>
 
-          <!-- EASY LAN ASSISTANT FOR ANY USER -->
+          <!-- EASY LAN ASSISTANT -->
           <div class="px-panel-parchment" style="padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
             ${lanUrls.length ? `
               <div style="font-size:11px;line-height:1.45;">
@@ -79,33 +93,11 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
               <button id="onl-copy-lan" class="px-btn px-btn-gold px-btn-sm" type="button">${icon('copy', 12, '#111')} COPIAR LINK LAN</button>
             ` : `
               <div style="font-size:11px;line-height:1.45;">
-                <strong>¿Quieres jugar LAN sin saber de redes?</strong>
-                En el mismo PC usa <strong>LAN INSTANTÁNEO</strong> abriendo otra pestaña.
-                En Wi-Fi con amigos ejecuta <code>pnpm run dev:all</code> y te daremos el link automático aquí.
+                <strong>¿Jugar con amigos?</strong>
+                Crea una sala, pulsa <strong>COPIAR LINK INVITACIÓN</strong> y compártelo. También puedes probar <strong>LAN INSTANTÁNEO</strong> en dos pestañas.
               </div>
             `}
           </div>
-
-          ${showNetConfig ? `
-            <div class="px-subcard" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-              <div>
-                <div style="font-size:10px;color:var(--frame-gold);margin-bottom:4px;">COLYSEUS SERVER (WS / WSS)</div>
-                <input id="onl-cfg-col" class="px-input" style="font-size:11px;padding:7px;" value="${rtCfg.colyseusUrl}" placeholder="ws://localhost:2567 o wss://tu-app.colyseus.cloud" />
-              </div>
-              <div>
-                <div style="font-size:10px;color:var(--sky-hi);margin-bottom:4px;">SUPABASE URL</div>
-                <input id="onl-cfg-sburl" class="px-input" style="font-size:11px;padding:7px;" value="${rtCfg.supabaseUrl}" placeholder="https://tu-proyecto.supabase.co" />
-              </div>
-              <div style="grid-column:1 / -1;">
-                <div style="font-size:10px;color:var(--sky-hi);margin-bottom:4px;">SUPABASE ANON KEY</div>
-                <input id="onl-cfg-sbkey" class="px-input" style="font-size:11px;padding:7px;" value="${rtCfg.supabaseAnonKey}" placeholder="Supabase Anon Key" />
-              </div>
-              <div style="grid-column:1 / -1;display:flex;gap:8px;">
-                <button id="onl-cfg-save" class="px-btn px-btn-sky px-btn-sm" type="button">GUARDAR Y RECONECTAR</button>
-                <button id="onl-cfg-clear" class="px-btn px-btn-red px-btn-sm" type="button">LIMPIAR CONFIG</button>
-              </div>
-            </div>
-          ` : ''}
 
           <div class="cards-grid-2">
             <!-- LEFT: CREATE / JOIN / SERVER BROWSER -->
@@ -159,13 +151,14 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
             <div class="px-subcard" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
               <div>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                  <span style="font-size:12px;color:var(--frame-gold);">2. LOBBY (${t.toUpperCase()})</span>
+                  <span style="font-size:12px;color:var(--frame-gold);">2. LOBBY DE PARTIDO</span>
                   ${multiplayer.active ? `<span class="px-badge px-badge-gold" style="letter-spacing:2px;">${multiplayer.roomCode}</span>` : ''}
                 </div>
 
                 ${multiplayer.active ? `
                   <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
-                    <button id="onl-copy-btn" class="px-btn px-btn-slate px-btn-sm" type="button">${icon('copy', 12, '#fff')} COPIAR CÓDIGO</button>
+                    <button id="onl-copy-invite-btn" class="px-btn px-btn-sky px-btn-sm" type="button">${icon('copy', 12, '#fff')} COPIAR LINK INVITACIÓN</button>
+                    <button id="onl-copy-btn" class="px-btn px-btn-slate px-btn-sm" type="button">${icon('copy', 12, '#fff')} CÓDIGO</button>
                     <button id="onl-swap-btn" class="px-btn px-btn-gold px-btn-sm" type="button">CAMBIAR EQUIPO</button>
                   </div>
 
@@ -199,7 +192,7 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
                   </div>
                 ` : `
                   <p style="font-size:11px;color:var(--text-muted);margin-top:16px;line-height:1.55;">
-                    Crea una sala en <strong>Colyseus</strong> (ideal hasta 10 vs 10 por internet o Wi-Fi), <strong>Supabase Realtime</strong> o <strong>LAN Instantáneo</strong>.
+                    Crea una sala en <strong>Online 10v10</strong>, <strong>Sala Nube</strong> o <strong>LAN Instantáneo</strong> para jugar en equipo hasta 10 vs 10.
                   </p>
                 `}
               </div>
@@ -213,7 +206,9 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
 
         <div class="modal-footer">
           <span style="font-size:10px;color:var(--text-muted);">
-            Colyseus WS: ${multiplayer.colyseusUrl} · Ping: ${multiplayer.latencyMs || 0}ms
+            ${multiplayer.active
+              ? `Estado: Conectado (${multiplayer.roomCode}) · Ping: ${Math.max(1, Math.round(multiplayer.latencyMs || 1))}ms`
+              : 'Estado: Listo para crear o unirte a una sala'}
           </span>
           <button id="onl-back" class="px-btn px-btn-slate px-btn-sm" type="button">VOLVER AL HUB</button>
         </div>
@@ -225,7 +220,6 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
     modalRoot.querySelector('#onl-mode-col').addEventListener('click', () => { sound.uiClick(); multiplayer.setTransport('colyseus'); });
     modalRoot.querySelector('#onl-mode-sb').addEventListener('click', () => { sound.uiClick(); multiplayer.setTransport('supabase'); });
     modalRoot.querySelector('#onl-mode-lan').addEventListener('click', () => { sound.uiClick(); multiplayer.setTransport('lan'); });
-    modalRoot.querySelector('#onl-toggle-cfg').addEventListener('click', () => { sound.uiClick(); showNetConfig = !showNetConfig; render(); });
 
     modalRoot.querySelector('#onl-copy-lan')?.addEventListener('click', () => {
       if (!lanUrls[0]) return;
@@ -233,10 +227,19 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
     });
 
     modalRoot.querySelector('#onl-room-name')?.addEventListener('input', (e) => { roomNameDraft = e.target.value.toUpperCase(); });
-    modalRoot.querySelector('#onl-code-input')?.addEventListener('input', (e) => {
-      codeInputDraft = e.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '').slice(0, 8);
-      e.target.value = codeInputDraft;
-    });
+    const codeInput = modalRoot.querySelector('#onl-code-input');
+    if (codeInput) {
+      codeInput.addEventListener('input', (e) => {
+        codeInputDraft = e.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '').slice(0, 8);
+        e.target.value = codeInputDraft;
+      });
+      codeInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          modalRoot.querySelector('#onl-join-btn')?.click();
+        }
+      });
+    }
 
     modalRoot.querySelector('#onl-vis-btn').addEventListener('click', () => { sound.uiClick(); isPublicDraft = !isPublicDraft; render(); });
     modalRoot.querySelectorAll('[data-cap]').forEach(btn => {
@@ -252,7 +255,7 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
           maxPlayers: maxPlayersDraft
         });
         codeInputDraft = code;
-        showToast(`Sala creada (${multiplayer.transport.toUpperCase()}): ${code}`);
+        showToast(`Sala creada: ${code}`);
       } catch (err) {
         sound.errorBuzz();
         showToast(err.message, 'error');
@@ -294,6 +297,12 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
       multiplayer.refreshServers();
     });
 
+    modalRoot.querySelector('#onl-copy-invite-btn')?.addEventListener('click', () => {
+      if (!multiplayer.roomCode) return;
+      const url = buildInviteUrl(multiplayer.roomCode);
+      navigator.clipboard?.writeText(url).then(() => showToast('Link de invitación copiado'));
+    });
+
     modalRoot.querySelector('#onl-copy-btn')?.addEventListener('click', () => {
       if (!multiplayer.roomCode) return;
       navigator.clipboard?.writeText(multiplayer.roomCode).then(() => showToast('Código copiado: ' + multiplayer.roomCode));
@@ -326,35 +335,6 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
       closeModal();
       onStartMultiplayerMatch();
     });
-
-    if (showNetConfig) {
-      modalRoot.querySelector('#onl-cfg-save').addEventListener('click', async () => {
-        sound.uiClick();
-        const colyseusUrl = modalRoot.querySelector('#onl-cfg-col').value.trim();
-        const supabaseUrl = modalRoot.querySelector('#onl-cfg-sburl').value.trim();
-        const supabaseAnonKey = modalRoot.querySelector('#onl-cfg-sbkey').value.trim();
-        if (supabaseUrl && !isValidSupabaseConfig({ supabaseUrl, supabaseAnonKey })) {
-          sound.errorBuzz();
-          showToast('Supabase URL/Key inválidas.', 'error');
-          return;
-        }
-        const saved = saveRuntimeConfig({ colyseusUrl, supabaseUrl, supabaseAnonKey, dbProvider: 'auto' });
-        await databaseManager.init(saved);
-        multiplayer.setColyseusUrl(saved.colyseusUrl);
-        await multiplayer.autoSelectBestTransport();
-        showToast('Conexión actualizada');
-        render();
-      });
-
-      modalRoot.querySelector('#onl-cfg-clear').addEventListener('click', async () => {
-        sound.uiClick();
-        clearRuntimeConfig();
-        await databaseManager.switchProvider('local');
-        multiplayer.setTransport('lan');
-        showToast('Configuración reiniciada a Local/LAN');
-        render();
-      });
-    }
   };
 
   unsubMp = multiplayer.onChange(() => {
@@ -369,6 +349,16 @@ export function openOnlineModal(modalRoot, { onStartMultiplayerMatch, onClose })
     render();
   });
 
-  multiplayer.autoSelectBestTransport();
   render();
+  multiplayer.autoSelectBestTransport().then(async () => {
+    if (closed || !autoJoinCode || autoJoinTried) return;
+    autoJoinTried = true;
+    try {
+      await multiplayer.joinRoom(autoJoinCode, profileStore.activeProfile);
+      showToast('Te uniste a la sala ' + autoJoinCode);
+    } catch (err) {
+      sound.errorBuzz();
+      showToast(err.message || 'No se pudo unir automáticamente a la sala.', 'error');
+    }
+  });
 }

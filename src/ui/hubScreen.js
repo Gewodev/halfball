@@ -41,6 +41,9 @@ export function mountHubScreen(container, actions) {
                   <span>NV. ${profile.level}</span>
                   <span>·</span>
                   <span>${profile.authProvider === 'guest' ? 'INVITADO' : (profile.emailVerified ? 'CORREO VERIFICADO' : 'VERIFICACIÓN PENDIENTE')}</span>
+                  ${profile.authProvider === 'guest' ? `
+                    <button id="hub-btn-upgrade" class="px-btn px-btn-gold px-btn-sm" type="button" style="padding:2px 7px;font-size:9px;margin-left:4px;">CREAR CUENTA</button>
+                  ` : ''}
                 </div>
               </div>
             </div>
@@ -182,7 +185,15 @@ export function mountHubScreen(container, actions) {
 
     container.querySelector('#hub-btn-back').addEventListener('click', () => {
       sound.uiClick();
-      actions.onLogout();
+      if (profile.authProvider !== 'guest' && actions.onRequestLogout) {
+        actions.onRequestLogout();
+      } else {
+        actions.onLogout();
+      }
+    });
+    container.querySelector('#hub-btn-upgrade')?.addEventListener('click', () => {
+      sound.uiClick();
+      actions.onUpgradeGuest?.();
     });
     container.querySelector('#hub-btn-locker').addEventListener('click', () => {
       sound.uiClick();

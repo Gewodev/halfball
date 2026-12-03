@@ -4,6 +4,7 @@ import { databaseManager } from '../services/db/index.js';
 import { profileStore } from '../services/profileStore.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
+import { attachModalDismiss } from './modalUtils.js';
 import { showToast } from './toast.js';
 
 export function openLockerModal(modalRoot, { onClose }) {
@@ -11,11 +12,23 @@ export function openLockerModal(modalRoot, { onClose }) {
   let draftUsername = profileStore.activeProfile?.username || '';
   let draftOutfit = { ...(profileStore.activeProfile?.outfit || {}) };
   let animHandle = null;
+  let detachDismiss = null;
 
   const stopPreview = () => {
     if (animHandle) cancelAnimationFrame(animHandle);
     animHandle = null;
   };
+
+  const closeModal = () => {
+    detachDismiss?.();
+    detachDismiss = null;
+    stopPreview();
+    modalRoot.classList.add('hidden');
+    modalRoot.setAttribute('aria-hidden', 'true');
+    onClose?.();
+  };
+
+  detachDismiss = attachModalDismiss(modalRoot, closeModal);
 
   const render = () => {
     stopPreview();
@@ -168,13 +181,6 @@ export function openLockerModal(modalRoot, { onClose }) {
       animHandle = requestAnimationFrame(tick);
     };
     animHandle = requestAnimationFrame(tick);
-
-    const closeModal = () => {
-      stopPreview();
-      modalRoot.classList.add('hidden');
-      modalRoot.setAttribute('aria-hidden', 'true');
-      onClose?.();
-    };
 
     modalRoot.querySelector('#lck-close').addEventListener('click', () => { sound.uiClick(); closeModal(); });
     modalRoot.querySelector('#lck-cancel').addEventListener('click', () => { sound.uiClick(); closeModal(); });
