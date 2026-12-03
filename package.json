@@ -1,17 +1,21 @@
 {
   "name": "halfball",
-  "version": "1.0.0",
-  "description": "HalfBall — Pixel Football Arcade HTML5 Canvas game (1v1 up to 6v6, AI Goalkeepers, Procedural Web Audio, and Firebase Online Multiplayer).",
+  "version": "2.1.0",
+  "description": "HalfBall — Fullscreen Pixel Football Arcade RPG & Online/LAN Multiplayer (Supabase + Colyseus 10v10 + BroadcastChannel LAN).",
   "private": false,
   "type": "module",
   "packageManager": "pnpm@11.2.2",
   "scripts": {
-    "dev": "pnpm dlx serve . -l 3000",
+    "dev": "vite --host",
+    "server": "pnpm --dir server run start",
+    "dev:all": "node scripts/dev-all.mjs",
+    "build": "vite build",
+    "preview": "vite preview --host --port 4173",
     "config:build": "node scripts/generate-config.mjs",
-    "build": "node scripts/generate-config.mjs --dist",
     "validate": "node scripts/validate.mjs",
     "test": "node --test tests/smoke.test.mjs",
-    "check": "pnpm run validate && pnpm test"
+    "check": "pnpm run validate && pnpm test && pnpm run build",
+    "db:push": "supabase db push"
   },
   "keywords": [
     "html5-game",
@@ -20,9 +24,11 @@
     "football",
     "soccer",
     "arcade",
-    "web-audio-api",
-    "firebase-realtime-database",
-    "multiplayer"
+    "vite",
+    "supabase",
+    "colyseus",
+    "multiplayer",
+    "lan"
   ],
   "repository": {
     "type": "git",
@@ -31,10 +37,22 @@
   "bugs": {
     "url": "https://github.com/Gewodev/halfball/issues"
   },
-  "homepage": "https://github.com/Gewodev/halfball#readme",
+  "homepage": "https://gewodev.github.io/halfball/",
   "author": "Gewodev",
   "license": "MIT",
   "engines": {
     "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
+  },
+  "dependencies": {
+    "@colyseus/sdk": "^0.18.10",
+    "@supabase/supabase-js": "2.120.0"
+  },
+  "pnpm": {
+    "ignoredBuiltDependencies": [
+      "msgpackr-extract"
+    ]
   }
 }

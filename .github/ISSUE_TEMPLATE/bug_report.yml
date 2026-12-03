@@ -18,11 +18,11 @@ body:
     attributes:
       label: Modo de juego / Área afectada
       options:
-        - Local Offline (1v1 - 6v6)
-        - Multijugador Online (Firebase)
-        - IA / Arqueros
-        - Audio Procedural (Web Audio)
-        - Interfaz / Controles
+        - Local Offline (1v1 - 10v10)
+        - Multijugador Online (Colyseus / Supabase)
+        - Modo LAN (BroadcastChannel / Wi-Fi)
+        - Modo Historia / Poderes / Sobres
+        - Interfaz / Controles / Vestuario
     validations:
       required: true
   - type: textarea

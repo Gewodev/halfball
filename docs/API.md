@@ -1,123 +1,35 @@
-# HalfBall — Referencia de APIs y Servicios
+# HalfBall v2.1 — Referencia de APIs, Multi-DB, Supabase y Colyseus
 
-Este documento describe todas las APIs externas y del navegador utilizadas en **HalfBall**, su configuración segura, contratos de datos y manejo de errores.
+## 1. Capa Multi-Base de Datos (`src/services/db/`)
 
----
+HalfBall abstrae toda la persistencia tras `databaseManager` (`src/services/db/index.js`), permitiendo alternar en tiempo real entre **Supabase (PostgreSQL + Auth + RLS)** y **LocalStorage** sin romper partidas ni pantallas:
 
-## 1. Firebase Realtime Database & Anonymous Auth (Multijugador Online)
+- `src/services/db/config.js`: resuelve `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_COLYSEUS_URL` y `VITE_DB_PROVIDER` desde `.env`, `window.HALFBALL_RUNTIME_CONFIG` o `localStorage` (`halfball_runtime_config`).
+- `src/services/db/supabaseAdapter.js`: implementa Auth (Email + Google OAuth), CRUD de `profiles`, `story_progress`, `redeemed_codes`, `match_history`, `active_servers` y `getLeaderboard`.
+- `src/services/db/localAdapter.js`: implementa exactamente el mismo contrato de métodos en `localStorage` para juego 100% offline/invitado o fallback automático.
 
-HalfBall utiliza el SDK **Firebase v13.4.0 (compat)** para salas multijugador por código (`rooms/{ROOM_CODE}`) y un navegador de servidores en vivo tipo LAN/Red (`publicRooms/{ROOM_CODE}`) bajo una arquitectura **Host-Authoritative** (el creador de la sala ejecuta la física y la IA a ~60 FPS, publica snapshots compactos a ~30 Hz y los clientes aplican interpolación suave a 60 FPS).
+## 2. Esquema PostgreSQL en Supabase (`supabase/migrations/001_halfball_schema.sql`)
 
-### 1.1 Resolución segura de credenciales
+| Tabla | Propósito | Seguridad (RLS) |
+| :--- | :--- | :--- |
+| `public.profiles` | Usuario, monedas, XP, nivel, victorias, vestimenta (`jsonb`), camisetas/botines/poderes desbloqueados | Lectura pública para ranking; escritura restringida al dueño `auth.uid() = id` |
+| `public.story_progress` | Estrellas (`1..3`) y mejor diferencia de goles por fase (`1..6`) | Solo dueño (`auth.uid() = user_id`) |
+| `public.redeemed_codes` | Códigos promocionales canjeados por usuario | Solo dueño (`auth.uid() = user_id`) |
+| `public.match_history` | Registro de partidos (`LOCAL`, `STORY`, `MULTIPLAYER`) hasta `10v10` | Solo dueño (`auth.uid() = user_id`) |
+| `public.active_servers` | Directorio de salas públicas Colyseus / Supabase Realtime | Lectura pública (`is_public = true`); escritura restringida al host |
 
-El cliente **nunca** incluye llaves privadas ni configuraciones de producción quemadas en el repositorio público. `resolveFirebaseConfig()` busca la configuración en el siguiente orden de prioridad:
+## 3. Servidor Autoritativo Colyseus (`server/`)
 
-1. `window.HALFBALL_FIREBASE_CONFIG` (inyectado desde `.env` mediante `pnpm run build` o `config/firebase.config.js`).
-2. `localStorage.getItem('halfball_firebase_config')` (configurado en tiempo de ejecución desde el panel **FIREBASE API CONFIG** dentro de `ONLINE MULTIPLAYER`).
-3. Sin credenciales → HalfBall opera en **modo offline** sin errores de red ni de consola.
+Construido con **`@colyseus/core` v0.18 + `@colyseus/ws-transport` + Express**:
+- **Sala `HalfBallRoom`** (`server/src/rooms/HalfBallRoom.mjs`): soporta `maxClients = 20` (10 por equipo + 2 GK), balanceo automático `LEFT`/`RIGHT`, migración automática de host si se desconecta, mensajería `input` / `snapshot` (30 Hz) / `swap_team` / `ping`-`pong`.
+- **Endpoints REST**:
+  - `GET /api/health` — Estado del servidor y capacidad máxima.
+  - `GET /api/lan-info` — Detecta interfaces IPv4 locales (`os.networkInterfaces()`) y devuelve URLs listas para compartir en Wi-Fi (`http://<LAN_IP>:3000` y `ws://<LAN_IP>:2567`).
+  - `GET /api/rooms` — Lista de salas públicas abiertas vía `matchMaker.query({ name: 'halfball' })`.
 
-Campos requeridos por `isValidFirebaseConfig(cfg)`:
-- `apiKey` (string no vacío)
-- `databaseURL` (URL de Realtime Database)
-- `projectId` (ID del proyecto Firebase)
-- Opcionales recomendados: `authDomain`, `storageBucket`, `messagingSenderId`, `appId`.
+## 4. Cliente Multijugador Unificado (`src/services/multiplayer.js`)
 
-### 1.2 Estructura de datos en Realtime Database
-
-```json
-{
-  "publicRooms": {
-    "AB3K9P2M": {
-      "hostUid": "firebase-anon-uid",
-      "name": "HOST STADIUM",
-      "hostName": "HOST",
-      "status": "lobby",
-      "playerCount": 2,
-      "maxPlayers": 4,
-      "modeLabel": "CLASSIC · GK ON",
-      "updatedAt": 1700000005000
-    }
-  },
-  "rooms": {
-    "AB3K9P2M": {
-      "hostUid": "firebase-anon-uid",
-      "isPublic": true,
-      "status": "lobby | playing | finished",
-      "createdAt": 1700000000000,
-      "updatedAt": 1700000005000,
-      "config": {
-        "modeIndex": 0,
-        "targetScoreIndex": 1,
-        "botDifficulty": "MEDIUM",
-        "team1ColorIndex": 0,
-        "team2ColorIndex": 1,
-        "specialEffects": true,
-        "withGoalkeeper": true,
-        "team1Bots": 1,
-        "team2Bots": 1
-      },
-      "players": {
-        "0": { "uid": "uid-host", "name": "HOST", "team": "LEFT" },
-        "1": { "uid": "uid-p2", "name": "PLAYER 2", "team": "RIGHT" }
-      },
-      "inputs": {
-        "1": { "x": 1, "y": 0, "action": "kick", "actionSeq": 14 }
-      },
-      "snapshot": {
-        "ts": 1700000005033,
-        "screen": "PLAYING",
-        "isBigPitch": false,
-        "timeRemaining": 118.4,
-        "scores": { "LEFT": 1, "RIGHT": 0 },
-        "players": [],
-        "ball": {}
-      }
-    }
-  }
-}
-```
-
-### 1.3 Monitoreo en Tiempo Real y Latencia
-
-- **`.info/connected`**: detecta caídas y reconexiones en vivo mostrando `RECONNECTING...` o `LIVE · XXms` en el HUD (`#hud-net-badge`).
-- **`.info/serverTimeOffset`**: calcula el desfase horario contra el servidor Firebase para medir latencia de sincronización sin escrituras adicionales.
-- **Heartbeat del Host (cada 5 s)**: actualiza `updatedAt` en `rooms/{code}` y `publicRooms/{code}`, filtrando salas inactivas (>45 s) del explorador de servidores.
-
-### 1.4 Reglas de Seguridad (`firebase/database.rules.json`)
-
-- Lectura permitida solo a usuarios autenticados (`auth != null`, incluyendo `signInAnonymously()`).
-- Creación y cierre de sala restringidos al `hostUid`.
-- Escritura de `players/{slot}` permitida al dueño del UID o al host.
-- Escritura de `inputs/{slot}` permitida exclusivamente al UID asignado a ese slot.
-- Escritura de `snapshot` permitida únicamente al `hostUid`.
-- Limpieza automática con `onDisconnect().remove()` al desconectarse el host o los clientes.
-
----
-
-## 2. Web Audio API (`SoundEngine`)
-
-Motor de audio 100% procedural sin archivos externos (`.mp3`/`.wav`).
-
-- **Contexto**: `window.AudioContext || window.webkitAudioContext` con reactivación automática (`ctx.resume()`) en interacción del usuario.
-- **Límite de voces**: `maxVoices = 12` para evitar saturación en goles y fuegos artificiales.
-- **Métodos principales**:
-  - `playTone(freqStart, freqEnd, duration, type, gainScale, delay)` — Osciladores `square`, `triangle`, `sawtooth`, `sine` con rampas exponenciales.
-  - `playNoise(duration, filterFreq, gainScale, delay)` — Ruido blanco filtrado por `BiquadFilterNode` (`bandpass`) para público, barridas y explosiones.
-  - Eventos semánticos: `uiClick()`, `kick()`, `gkSave()`, `bounce()`, `dash()`, `slide()`, `bump()`, `whistle(long)`, `goalCelebration()`, `fireworkLaunch()`, `fireworkBurst()`.
-
----
-
-## 3. HTML5 Canvas 2D API
-
-- Renderizado pixel-art a 60 FPS con `requestAnimationFrame` y `dt` acotado a `0.05s` para estabilidad física.
-- Escalado dinámico del lienzo:
-  - **Normal Pitch**: `960 × 600` (hasta 3 jugadores de campo por equipo).
-  - **Big Pitch**: `1200 × 750` (cuando algún equipo tiene >3 jugadores de campo).
-
----
-
-## 4. Web Storage, Clipboard y Keyboard Events APIs
-
-- **LocalStorage**: clave `halfball_firebase_config` con parseo seguro (`try/catch`) para persistencia local de credenciales Firebase en el navegador.
-- **Clipboard API**: `navigator.clipboard?.writeText(code)` con fallback visual en `#online-status`.
-- **KeyboardEvent.code**: mapeo independiente de distribución de teclado (`KeyW`, `ArrowUp`, `ShiftRight`, etc.) con detección de conflictos entre P1 y P2.
+Tres transportes intercambiables:
+1. **`colyseus`**: WebSockets `@colyseus/sdk` para 10v10 competitivo en internet o Wi-Fi LAN.
+2. **`supabase`**: canales `supabase.channel('halfball-room-' + code)` (Realtime Broadcast) + directorio en `public.active_servers`.
+3. **`lan`**: `BroadcastChannel` (`src/services/lanChannel.js`) sin internet ni servidor para pruebas o partidas instantáneas entre pestañas del mismo dispositivo.

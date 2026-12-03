@@ -1,35 +1,18 @@
-# Arquitectura Técnica de HalfBall
+# Arquitectura Modular de HalfBall v2.1
 
-HalfBall nació como un juego arcade autónomo de archivo único (`index.html`) y mantiene compatibilidad total de ejecución directa sin bundler, organizado internamente en 3 capas (CSS, UI HTML5 y Motor JS de 14 módulos).
+HalfBall es un **pnpm workspace** compuesto por la aplicación web **Vite** (`src/`) y el servidor multijugador **Colyseus** (`server/`), respaldado por migraciones SQL de **Supabase** (`supabase/`).
 
----
+## Mapa de Carpetas
 
-## 1. Capas de `index.html`
-
-| Capa | Líneas aprox. | Responsabilidad |
-| :--- | :---: | :--- |
-| **Estilos CSS Arcade** | `7 – 1008` | Variables de paleta retro, etapa 16:10 responsiva, overlay de scanlines CRT, HUD, menús, lobby online y modal de configuración. |
-| **Estructura DOM & Overlays** | `1010 – 1365` | `<canvas id="gameCanvas">`, `#hud-bar`, `#goal-overlay`, `#kickoff-prompt`, `#title-screen`, `#online-screen`, `#settings-screen`, `#pause-screen`, `#gameover-screen`. |
-| **SDKs Externos (CDN)** | `1367 – 1369` | Firebase App, Auth y Realtime Database v13.4.0 (`compat`). |
-| **Motor de Juego (IIFE)** | `1370 – 5080` | 14 módulos encapsulados en `'use strict'` sin contaminación del scope global. |
-
----
-
-## 2. Módulos del Motor JavaScript
-
-1. **Dynamic Pitch Dimensions**: `PITCH_PRESETS.NORMAL` (`960x600`) y `PITCH_PRESETS.BIG` (`1200x750`) + constantes `PHYSICS`, `BOT_DIFFICULTIES` (`EASY`, `MEDIUM`, `HARD`), `TEAM_PALETTE` (8 equipos) y `GAME_MODES` (`CLASSIC`, `BLITZ`, `FIRST_TO_X`, `GOLDEN_GOAL`).
-2. **Procedural Web Audio Engine**: clase `SoundEngine` con síntesis de efectos y fanfarria de gol.
-3. **Game Configuration & State**: objetos `config` (equipos, bots `0–5`, arquero, controles, efectos) y `state` (pantalla actual, marcador, entidades, partículas).
-4. **Online Multiplayer (Firebase RTDB)**: resolución dinámica de credenciales, autenticación anónima, creación/unión de salas de 8 caracteres, sincronización de inputs y snapshots.
-5. **Entity Classes**: clases `Player` (humano, bot de campo o arquero) y `Ball` (posición 2.5D con altura `z`/`vz`, dueño y asistencia de pase).
-6. **IA del Arquero (`GK`) y Bots de Campo**:
-   - `5A`: posicionamiento en arco, lectura de trayectoria, estiradas (`gkDiveSpeed`) y despeje/pase rápido.
-   - `5B`: roles tácticos (`DEF`, `MID`, `FWD`), cobertura defensiva, regate, pase inteligente y remate según dificultad.
-7. **Squad Builder & Formation Calculator**: `buildMatchRoster()` y `assignFormationSpawns()` para formaciones de `1v1` hasta `6v6` + arqueros dedicados.
-8. **Particle, Confetti & Fireworks Systems**: partículas de pasto/dash, confeti multicolor y cohetes pirotécnicos ("bombardas") en goles.
-9. **Match Lifecycle & Rules Engine**: inicio de partido, detección de goles, condiciones de victoria y reinicio desde saque inicial (`KICKOFF`).
-10. **Physics, Collisions & Soccer Mechanics**: aceleración, fricción, pase inteligente (`findBestPassTeammate`), robo limpio (`poke`), regate con dash (`performDribbleRegateSteal`), barrida (`slide`), rebote en postes y red.
-11. **Procedural Pixel-Art Canvas Renderer**: dibujo del estadio, líneas, arcos con animación de red, sombras, jugadores con animación de carrera/patada/barrida, balón giratorio y efectos.
-12. **UI Synchronization & Handlers**: sincronización bidireccional entre `config` y el menú principal / HUD.
-13. **Settings Modal**: constructor dinámico de tarjetas de controles para P1/P2, detección de colisión de teclas y presets rápidos (`1V1`, `3V3`, `4V4`, `6V6`).
-14. **Main Loop & Input Wiring**: eventos de teclado, botones de interfaz y bucle `requestAnimationFrame`.
+| Carpeta / Archivo | Responsabilidad |
+| :--- | :--- |
+| `index.html`, `vite.config.js` | Shell HTML5 fullscreen y empaquetador Vite. |
+| `src/main.js` | Bootstrap de `databaseManager`, auto-detección de transporte en `multiplayer`, vistas (`AUTH`, `HUB`, `MATCH`), teclado y loop 60 FPS. |
+| `src/styles/` | `tokens.css` (paleta RPG pixel), `layout.css` (stage fullscreen + Hub 3 zonas) y `components.css` (paneles biselados, botones, inventario, HUD). |
+| `src/data/` | `constants.js` (`NORMAL`, `BIG`, `MEGA 10v10`, física, controles), `cosmetics.js` (camisetas, botines, piel, cabello, estadios), `powers.js` (6 poderes, sobres y canjes) y `story.js` (6 fases). |
+| `src/engine/` | `entities.js`, `particles.js`, `formations.js` (1v1–10v10 + GK), `ai.js`, `simulation.js` (`GameEngine`) y `renderer.js` (estadio fullscreen, personaje grande y fondo animado). |
+| `src/services/db/` | `config.js`, `localAdapter.js`, `supabaseAdapter.js` e `index.js` (`databaseManager` Multi-DB). |
+| `src/services/` | `sound.js` (Web Audio), `lanChannel.js` (`BroadcastChannel`), `profileStore.js` y `multiplayer.js` (Colyseus / Supabase Realtime / LAN). |
+| `src/ui/` | `icons.js`, `toast.js`, `authScreen.js`, `hubScreen.js`, `lockerModal.js`, `powersModal.js`, `storyModal.js`, `localModal.js`, `onlineModal.js`, `settingsModal.js` y `hud.js`. |
+| `server/src/` | `index.mjs` (Express + Colyseus + `/api/lan-info` + `/api/rooms`) y `rooms/HalfBallRoom.mjs` (sala 20 slots). |
+| `supabase/` | `config.toml` y `migrations/001_halfball_schema.sql` (tablas PostgreSQL, trigger de usuario y políticas RLS). |

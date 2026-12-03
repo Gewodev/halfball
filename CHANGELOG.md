@@ -1,17 +1,20 @@
 # Changelog
 
-Todos los cambios relevantes de **HalfBall** se documentan en este archivo siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
+Todos los cambios relevantes de **HalfBall** se documentan siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
-## [1.0.0] - 2026-12-03
+## [2.1.0] - 2026-12-03
 
 ### Added
-- Estructura completa del repositorio `halfball` con entrada principal `index.html`.
-- Gestión segura de API Firebase mediante `window.HALFBALL_FIREBASE_CONFIG`, `localStorage` y panel interactivo en `#online-screen`.
-- Plantillas `.env.example`, `config/firebase.config.example.js`, reglas `firebase/database.rules.json` y script `scripts/generate-config.mjs`.
-- Suite de validación (`scripts/validate.mjs`) y pruebas automatizadas (`tests/smoke.test.mjs`) con `node:test`.
-- Documentación completa (`README.md`, `docs/API.md`, `docs/ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`) y workflows CI/CD de GitHub Actions.
+- **Supabase completo (`supabase/migrations/001_halfball_schema.sql`)**: esquema PostgreSQL (`profiles`, `story_progress`, `redeemed_codes`, `match_history`, `active_servers`), trigger automático `handle_new_user` y políticas RLS.
+- **Capa Multi-BD (`src/services/db/`)**: adaptadores intercambiables `SupabaseDatabaseAdapter` y `LocalDatabaseAdapter` con selector en vivo y fallback automático sin errores.
+- **Servidor Autoritativo Colyseus (`server/`)**: sala `HalfBallRoom` con soporte real hasta **20 jugadores (`10v10` + GK = `11v11`)**, ping/pong en vivo, migración automática de host y endpoint `/api/lan-info` con IP Wi-Fi lista para compartir.
+- **Asistente LAN amigable**: cualquier usuario puede jugar en LAN sin configuraciones técnicas mediante `LAN INSTANTÁNEO` (`BroadcastChannel`) o copiando el link automático generado por `pnpm run dev:all`.
+- **Workspace `pnpm` unificado**: `pnpm-workspace.yaml` configurando cliente + servidor sin dependencias nativas problemáticas.
 
-### Fixed
-- Corregido el disparo de acciones (`kick`, `dash`, `slide`) para clientes invitados en partidas multijugador online.
-- Corregido `buildMatchRoster()` y `getSquadStats()` para asignar correctamente hasta 4 slots humanos online (`0..3`) y escalar el estadio automáticamente.
-- Sincronizado el estado `finished` / `playing` en Firebase al finalizar o reiniciar un partido online.
+### Removed
+- Eliminada por completo la integración y scripts de Firebase.
+
+## [2.0.0] - 2026-12-03
+
+### Added
+- Interfaz RPG pixel-art a pantalla completa (`100vw × 100vh`) con Vite + ES Modules, Hub estilo wireframe personalizado, Modo Historia 6 Fases, Poderes, Sobres, Vestuario, Zapatos y soporte hasta 10v10.

@@ -1,0 +1,89 @@
+:root {
+  /* Core RPG Pixel Palette (Inspired by Pixel RPG & Stadium Arcade) */
+  --bg-night: #121526;
+  --bg-deep: #1a1829;
+  --panel-slate: #262238;
+  --panel-slate-hi: #342f4d;
+  --panel-dark: #171424;
+  --parchment: #f3dfb8;
+  --parchment-dark: #d9be8b;
+  --ink-dark: #2b1d12;
+
+  /* Pixel Bevel Gold / Wood Frame */
+  --frame-gold: #f5c26b;
+  --frame-gold-mid: #c8862e;
+  --frame-gold-dark: #6b4114;
+  --outline-black: #0c0a14;
+
+  /* Vibrant Game Accents */
+  --emerald: #37b24d;
+  --emerald-hi: #69db7c;
+  --emerald-dark: #1d642a;
+  --sky: #22b8cf;
+  --sky-hi: #66d9e8;
+  --sky-dark: #0c6473;
+  --royal: #4c6ef5;
+  --royal-hi: #748ffc;
+  --royal-dark: #243996;
+  --violet: #9c36b5;
+  --violet-hi: #da77f2;
+  --violet-dark: #541963;
+  --crimson: #e03131;
+  --crimson-hi: #ff8787;
+  --crimson-dark: #7d1515;
+  --amber: #f59f00;
+  --amber-hi: #ffe066;
+  --amber-dark: #8c5500;
+
+  /* Rarity Tiers (Inventory Slots) */
+  --rarity-common: #94a3b8;
+  --rarity-rare: #38bdf8;
+  --rarity-epic: #c084fc;
+  --rarity-legendary: #facc15;
+
+  /* Typography */
+  --text-light: #fffdf7;
+  --text-soft: #cbd5f5;
+  --text-muted: #9aa5cc;
+  --font-display: 'Press Start 2P', 'Silkscreen', 'Courier New', monospace;
+  --font-ui: 'Silkscreen', 'Courier New', monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  image-rendering: pixelated;
+}
+
+input, textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+html, body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg-night);
+  color: var(--text-light);
+  font-family: var(--font-ui);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--panel-dark);
+  border-left: 2px solid var(--outline-black);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--frame-gold-mid);
+  border: 2px solid var(--outline-black);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--frame-gold);
+}

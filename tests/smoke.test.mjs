@@ -1,52 +1,99 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, '..');
-const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+import {
+  BOT_DIFFICULTIES,
+  GAME_MODES,
+  MAX_FIELD_PER_TEAM,
+  MAX_ONLINE_SLOTS,
+  PITCH_PRESETS,
+  pickPitchPreset
+} from '../src/data/constants.js';
+import { BOOTS_CATALOG, JERSEY_CATALOG, resolveOutfitVisuals } from '../src/data/cosmetics.js';
+import { PACKS_CATALOG, POWERS_CATALOG, REDEEM_CODES } from '../src/data/powers.js';
+import { STORY_PHASES } from '../src/data/story.js';
+import { assignFormationSpawns, buildMatchRoster, getSquadStats } from '../src/engine/formations.js';
+import { isValidSupabaseConfig } from '../src/services/db/config.js';
+import { databaseManager } from '../src/services/db/index.js';
+import { HalfBallRoom } from '../server/src/rooms/HalfBallRoom.mjs';
+import { createHalfBallServer } from '../server/src/index.mjs';
 
-test('index.html exposes HalfBall title and canvas dimensions', () => {
-  assert.match(html, /<title>HalfBall — Pixel Football Arcade<\/title>/);
-  assert.match(html, /<canvas id="gameCanvas" width="960" height="600"><\/canvas>/);
+test('pitch presets scale smoothly from NORMAL (1-3) to BIG (4-6) and MEGA (7-10)', () => {
+  assert.equal(pickPitchPreset(1).id, 'NORMAL');
+  assert.equal(pickPitchPreset(3).id, 'NORMAL');
+  assert.equal(pickPitchPreset(4).id, 'BIG');
+  assert.equal(pickPitchPreset(6).id, 'BIG');
+  assert.equal(pickPitchPreset(7).id, 'MEGA');
+  assert.equal(pickPitchPreset(10).id, 'MEGA');
+  assert.equal(MAX_FIELD_PER_TEAM, 10);
+  assert.equal(MAX_ONLINE_SLOTS, 20);
+  assert.equal(PITCH_PRESETS.MEGA.canvasW, 1520);
 });
 
-test('pitch presets include NORMAL (960x600) and BIG (1200x750)', () => {
-  assert.match(html, /canvasW:\s*960[\s\S]*canvasH:\s*600/);
-  assert.match(html, /canvasW:\s*1200[\s\S]*canvasH:\s*750/);
-});
+test('10v10 + Goalkeepers (22 entities) roster and formation spawn cleanly without NaN', () => {
+  const cfg = {
+    p1Team: 'LEFT',
+    p2Mode: 'OFF',
+    team1Bots: 9,
+    team2Bots: 10,
+    withGoalkeeper: true,
+    team1ColorIndex: 0,
+    team2ColorIndex: 1
+  };
+  const stats = getSquadStats(cfg);
+  assert.equal(stats.leftFieldTotal, 10);
+  assert.equal(stats.rightFieldTotal, 10);
+  assert.equal(stats.pitchPreset.id, 'MEGA');
 
-test('Firebase runtime config resolver avoids hardcoded credentials', () => {
-  assert.doesNotMatch(html, /AIzaSy[0-9A-Za-z_-]{20,}/);
-  assert.match(html, /function resolveFirebaseConfig\(\)/);
-  assert.match(html, /function isValidFirebaseConfig\(cfg\)/);
-  assert.match(html, /window\.HALFBALL_FIREBASE_CONFIG/);
-});
-
-test('all 4 game modes and 3 AI difficulty profiles are defined', () => {
-  for (const mode of ['CLASSIC', 'BLITZ', 'FIRST_TO_X', 'GOLDEN_GOAL']) {
-    assert.ok(html.includes(`id: '${mode}'`), `Missing game mode ${mode}`);
+  const roster = buildMatchRoster(cfg, { username: 'TESTER' });
+  assert.equal(roster.length, 22);
+  assignFormationSpawns(roster, stats.pitchPreset);
+  for (const p of roster) {
+    assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+    assert.ok(p.x >= stats.pitchPreset.left && p.x <= stats.pitchPreset.right);
+    assert.ok(p.y >= stats.pitchPreset.top && p.y <= stats.pitchPreset.bottom);
   }
-  for (const diff of ['EASY', 'MEDIUM', 'HARD']) {
-    assert.ok(html.includes(`${diff}: {`), `Missing bot difficulty ${diff}`);
+});
+
+test('multiplayer roster supports up to 20 human slots cleanly', () => {
+  const players = {};
+  for (let i = 0; i < 20; i++) {
+    players[String(i)] = { uid: 'u' + i, name: 'P' + (i + 1), team: i % 2 === 0 ? 'LEFT' : 'RIGHT' };
   }
+  const mpState = { active: true, localSlot: 0, players };
+  const roster = buildMatchRoster({ team1Bots: 5, team2Bots: 5, withGoalkeeper: true }, null, mpState);
+  assert.equal(roster.length, 22);
+  assert.equal(roster.filter(p => !p.isBot).length, 20);
 });
 
-test('online multiplayer supports slots 0..3, public server browser, and interpolation', () => {
-  assert.match(html, /online\.active && !online\.isHost/);
-  assert.match(html, /onlineSendInput\(action\)/);
-  assert.match(html, /s >= 0 && s <= 3/);
-  assert.match(html, /publicRooms/);
-  assert.match(html, /function interpolateOnlineEntities\(dt\)/);
-  assert.match(html, /function swapOnlineTeam\(\)/);
-  assert.match(html, /\.info\/connected/);
-  assert.match(html, /\.info\/serverTimeOffset/);
+test('story mode defines 6 progressive phases with bosses, rewards, and powers', () => {
+  assert.equal(STORY_PHASES.length, 6);
+  assert.equal(POWERS_CATALOG.length, 6);
+  assert.ok(PACKS_CATALOG.length >= 3);
+  assert.ok(Object.keys(REDEEM_CODES).includes('HALFBALL2026'));
+
+  const phase6 = STORY_PHASES[5];
+  const storyRoster = buildMatchRoster({ team1ColorIndex: 0 }, { username: 'HERO', equippedPowerId: 'meteor_strike' }, null, phase6);
+  assert.ok(storyRoster.some(p => p.isBoss));
+  assert.equal(GAME_MODES.length, 4);
+  assert.equal(Object.keys(BOT_DIFFICULTIES).length, 3);
 });
 
-test('pixel touch pad and keyboard input protection are present', () => {
-  assert.match(html, /id="touch-controls"/);
-  assert.match(html, /id="hud-pad-btn"/);
-  assert.match(html, /activeTag === 'INPUT' \|\| activeTag === 'TEXTAREA'/);
+test('multi-DB layer validates Supabase configs and falls back safely to Local adapter', async () => {
+  assert.equal(isValidSupabaseConfig(null), false);
+  assert.equal(isValidSupabaseConfig({ supabaseUrl: 'http://insecure', supabaseAnonKey: 'short' }), false);
+  assert.equal(isValidSupabaseConfig({ supabaseUrl: 'https://demo.supabase.co', supabaseAnonKey: 'a'.repeat(32) }), true);
+
+  const initRes = await databaseManager.init({ supabaseUrl: '', supabaseAnonKey: '', dbProvider: 'auto' });
+  assert.equal(initRes.ok, true);
+  assert.equal(initRes.provider, 'local');
+
+  const outfit = resolveOutfitVisuals({ jerseyId: 'golden_king', bootsId: 'golden_boot' });
+  assert.equal(outfit.jersey.name, 'Oro Campeón');
+  assert.equal(outfit.boots.name, 'Bota de Oro');
+});
+
+test('Colyseus HalfBallRoom and server factory load cleanly', () => {
+  assert.equal(typeof HalfBallRoom, 'function');
+  assert.equal(typeof createHalfBallServer, 'function');
 });

@@ -8,7 +8,7 @@ on:
 
 jobs:
   validate:
-    name: Validate HTML, APIs & Smoke Tests
+    name: Validate Modules, Tests & Vite Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -21,9 +21,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: "pnpm"
 
-      - name: Run static validation, secret scan & smoke tests
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate, test & build with Vite
         run: pnpm run check
-
-      - name: Verify production build script
-        run: pnpm run build

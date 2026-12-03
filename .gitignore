@@ -1,17 +1,18 @@
-# Environment & local API secrets
+# Environment & local runtime secrets
 .env
 .env.local
 .env.*.local
+config/runtime.config.js
 config/firebase.config.js
 
 # Build & runtime outputs
 dist/
 coverage/
-.firebase/
-firebase-debug.log*
+*.log
 
 # Dependencies & caches
 node_modules/
+server/node_modules/
 .pnpm-store/
 
 # OS & editor files
@@ -20,4 +21,3 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
-*.log

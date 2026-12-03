@@ -1,17 +1,17 @@
 <div align="center">
-  <img src="assets/banner.svg" alt="HalfBall — Pixel Football Arcade" width="100%" />
+  <img src="assets/banner.svg" alt="HalfBall — Pixel Football Online RPG" width="100%" />
 
-  <h1>HalfBall — Pixel Football Arcade</h1>
+  <h1>HalfBall v2.1 — Pixel Football Online, Colyseus 10v10 &amp; Supabase</h1>
   <p>
-    <strong>Juego arcade de fútbol 2D en HTML5 Canvas, audio procedural con Web Audio API, IA táctica hasta 6v6 con arqueros dedicados y multijugador online vía Firebase Realtime Database.</strong>
+    <strong>Juego web de fútbol pixel-art a pantalla completa con Vite + pnpm, Modo Historia con Poderes, Vestuario y Sobres, servidor autoritativo Colyseus (hasta 10v10), base de datos Supabase (PostgreSQL + Google Auth) y Modo LAN automático.</strong>
   </p>
 
   <p>
     <a href="https://github.com/Gewodev/halfball/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Gewodev/halfball/ci.yml?branch=main&label=CI%20Validation&style=for-the-badge" alt="CI Validation" /></a>
+    <a href="https://gewodev.github.io/halfball/"><img src="https://img.shields.io/badge/Play%20Live-GitHub%20Pages-37b24d?style=for-the-badge" alt="Play Live" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-ffd43b?style=for-the-badge" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/HTML5-Canvas%202D-228be6?style=for-the-badge&logo=html5&logoColor=white" alt="HTML5 Canvas" />
-    <img src="https://img.shields.io/badge/Audio-Web%20Audio%20API-40c057?style=for-the-badge" alt="Web Audio API" />
-    <img src="https://img.shields.io/badge/Multiplayer-Firebase%20RTDB-ff922b?style=for-the-badge&logo=firebase&logoColor=white" alt="Firebase Realtime Database" />
+    <img src="https://img.shields.io/badge/Database-Supabase%20PostgreSQL-3ecf8e?style=for-the-badge&logo=supabase&logoColor=white" alt="Supabase" />
+    <img src="https://img.shields.io/badge/Realtime-Colyseus%2010v10-7048e8?style=for-the-badge" alt="Colyseus" />
   </p>
 </div>
 
@@ -19,193 +19,110 @@
 
 ## Tabla de Contenidos
 
-- [Descripción General](#-descripción-general)
-- [Arquitectura del Proyecto](#-arquitectura-del-proyecto)
-- [Estructura del Repositorio](#-estructura-del-repositorio)
-- [Jugabilidad, Modos y Controles](#-jugabilidad-modos-y-controles)
-- [Manejo de APIs y Seguridad](#-manejo-de-apis-y-seguridad)
-- [Instalación y Ejecución Local](#-instalación-y-ejecución-local)
-- [Estrategia de Ramificaciones (Git Flow)](#-estrategia-de-ramificaciones-git-flow)
-- [Validación, Pruebas y CI/CD](#-validación-pruebas-y-cicd)
-- [Contribución y Licencia](#-contribución-y-licencia)
+- [Características Principales](#-características-principales)
+- [Arquitectura Multi-DB y Tiempo Real](#-arquitectura-multi-db-y-tiempo-real)
+- [Los 3 Modos de Juego y LAN Fácil](#-los-3-modos-de-juego-y-lan-fácil)
+- [Controles](#-controles)
+- [Configuración de Supabase, Google Cloud y Colyseus](#-configuración-de-supabase-google-cloud-y-colyseus)
+- [Comandos con pnpm](#-comandos-con-pnpm)
+- [Ramificaciones (Git Flow)](#-ramificaciones-git-flow)
 
 ---
 
-## Descripción General
+## Características Principales
 
-**HalfBall** es un motor arcade de fútbol pixel-art autónomo construido en **HTML5 + CSS3 + Vanilla JavaScript**, diseñado para ejecutarse de forma instantánea en el navegador (incluso abriendo `index.html` directamente o desplegándolo como sitio estático).
-
-### Características Principales
-
-- **Equipos desde `1v1` hasta `6v6` + Arqueros dedicados (`CON ARQUERO` / `SIN ARQUERO`)**: configura de `0` a `5` bots por equipo y activa hasta 2 jugadores humanos locales o hasta 4 humanos en sala online.
-- **Auto-escalado de estadio**: con hasta 3 jugadores de campo por equipo usa **Normal Pitch** (`960×600`); al superar los 3 jugadores en cualquier equipo escala automáticamente a **Big Pitch & Big Goal** (`1200×750`).
-- **Motor de IA táctica (3 niveles)**: perfiles `FÁCIL`, `NORMAL` y `DIFÍCIL` con roles (`DEF`, `MID`, `FWD`), predicción de trayectoria, pases al espacio, cobertura y arqueros que se estiran y despejan.
-- **Mecánicas arcade completas**: tiro/pase inteligente con asistencia, robo limpio (*poke steal*), turbo *dash* con robo por regate y barrida (*slide tackle*).
-- **Audio 100% procedural (`SoundEngine`)**: sintetizador en tiempo real sobre **Web Audio API** (silbato, golpeo, barrida, público, fanfarria de gol y fuegos artificiales) sin archivos de audio externos.
-- **Servidores Públicos (LAN/Red) y Salas Privadas**: navegador de salas en vivo (`publicRooms`), código privado de 8 caracteres, apodo, cambio de equipo en lobby, sincronización **Host-Authoritative a 30 Hz** con interpolación en clientes, monitoreo de latencia (`LIVE · XXms`) y configuración segura sin secretos quemados en el código.
-- **Controles optimizados con diseño Pixel-Art intacto**: teclado personalizable (`P1` / `P2`) con protección contra conflictos, navegación accesible y **Gamepad Táctil Pixel (`PAD: ON/OFF`)** opcional para pantallas táctiles o móviles.
+- **Pantalla Completa (100vw × 100vh) + Estética RPG Pixel**: paneles biselados dorados, tipografía arcade (`Press Start 2P` + `Silkscreen`), botones táctiles nítidos y estadio pixel-art que llena toda la pantalla.
+- **Cuentas con Supabase Auth & Google OAuth**: inicia sesión o regístrate con Username + Correo + Contraseña, vincula tu cuenta con Google, o juega al instante en modo Local/Invitado.
+- **Multi-Base de Datos Intercambiable (`src/services/db/`)**: cambia sin reiniciar entre **Supabase (PostgreSQL + RLS)** y **LocalStorage** con fallback automático sin errores.
+- **Hasta 10 vs 10 + Arqueros (`11v11` / 22 jugadores)**: auto-escalado entre **Estadio Normal (`960×600`)**, **Estadio Grande (`1200×750`)** y **Mega Estadio (`1520×920`)**.
+- **Vestuario, Zapatos y Poderes**: personaliza camisetas, pantalonetas, botines con estela, piel/cabello, 6 poderes especiales, sobres y canje de códigos (`HALFBALL2026`, `PIXELPRO`, `GOLDEORO`, `SOCCERLAN`).
 
 ---
 
-## Arquitectura del Proyecto
+## Arquitectura Multi-DB y Tiempo Real
 
 ```mermaid
 flowchart TD
-    UI["UI Overlays & HUD<br/>(#title-screen, #online-screen, #settings-screen, #hud-bar)"] --> Loop["Main Loop (requestAnimationFrame)<br/>dt capped <= 0.05s"]
-    Input["Keyboard & Action Input<br/>(P1, P2, Online Client)"] --> Loop
-    Loop --> Sim["Physics & Rules Engine<br/>(Ball 2.5D, Dash, Slide, Poke, Goals)"]
-    Sim --> AI["AI Tactical Engine<br/>(Field Bots 0-5 + Dedicated GK)"]
-    Sim --> Audio["Procedural SoundEngine<br/>(Web Audio API Oscillators & Noise)"]
-    Sim --> Render["Pixel-Art Canvas 2D Renderer<br/>(960x600 Normal / 1200x750 Big Pitch)"]
-    Loop <-->|"Host Snapshots (30Hz) & Client Inputs"| Firebase["Firebase API Manager<br/>(RTDB + publicRooms + Ping + LocalStorage)"]
+    UI["Frontend Fullscreen Vite (src/ui/* + src/engine/*)"] --> DB["DatabaseManager (Multi-DB Pluggable)"]
+    DB --> Supa["SupabaseAdapter (PostgreSQL + RLS + Google Auth)"]
+    DB --> Local["LocalAdapter (Offline Zero-Error Fallback)"]
+    UI <--> MP["MultiplayerManager (3 Transportes)"]
+    MP --> Colyseus["Colyseus Server (server/ · WS 10v10 + /api/lan-info)"]
+    MP --> SupaRT["Supabase Realtime (Broadcast + active_servers)"]
+    MP --> LAN["BroadcastChannel (LAN Instantáneo mismo PC)"]
 ```
 
-Para ver el desglose detallado de los **14 módulos internos** del motor y las capas CSS/DOM, consulta [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Consulta [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y [docs/API.md](docs/API.md).
 
 ---
 
-## Estructura del Repositorio
+## Los 3 Modos de Juego y LAN Fácil
 
-```text
-halfball/
-├── index.html                        # Juego completo HalfBall (UI + Motor + Render + Audio + Online)
-├── package.json                      # Scripts de desarrollo, build, validación y tests (Node >= 20)
-├── .env.example                      # Plantilla de variables de entorno para Firebase API
-├── .gitignore                        # Exclusión de .env, config/firebase.config.js, dist/ y caches
-├── .gitattributes                    # Normalización de saltos de línea LF
-├── LICENSE                           # Licencia MIT
-├── README.md                         # Documentación principal del proyecto
-├── CHANGELOG.md                      # Historial de versiones y correcciones
-├── CONTRIBUTING.md                   # Guía de contribución y flujo de ramas
-├── SECURITY.md                       # Política de seguridad y manejo de credenciales
-├── CODE_OF_CONDUCT.md                # Código de conducta de la comunidad
-├── assets/
-│   └── banner.svg                    # Banner vectorial pixel-art para el README
-├── config/
-│   └── firebase.config.example.js    # Plantilla de configuración inyectable para Firebase
-├── firebase/
-│   └── database.rules.json           # Reglas de seguridad para Firebase Realtime Database
-├── docs/
-│   ├── API.md                        # Contrato de APIs (Firebase RTDB, Web Audio, Canvas, Storage)
-│   └── ARCHITECTURE.md               # Análisis técnico de capas y módulos de index.html
-├── scripts/
-│   ├── generate-config.mjs           # Generador de config/firebase.config.js y dist/ desde .env
-│   └── validate.mjs                  # Validación de sintaxis JS, integridad DOM y escaneo de secretos
-├── tests/
-│   └── smoke.test.mjs                # Suite de pruebas automatizadas con node:test
-└── .github/
-    ├── ISSUE_TEMPLATE/
-    │   ├── bug_report.yml            # Plantilla para reportar bugs
-    │   └── feature_request.yml       # Plantilla para nuevas funcionalidades
-    ├── PULL_REQUEST_TEMPLATE.md      # Checklist para Pull Requests
-    └── workflows/
-        ├── ci.yml                    # Validación continua en push/PR (main y develop)
-        └── pages.yml                 # Despliegue automático a GitHub Pages desde main
-```
+1. **Modo Historia (6 Fases por cuenta)**: derrota a jefes con poderes únicos desde `1v1` hasta `6v6` para desbloquear poderes, camisetas, botines y monedas.
+2. **Modo Local (`1v1` hasta `10v10 + GK`)**: presets 1-clic (`1v1`, `3v3`, `5v5`, `7v7`, `10v10`), 2 jugadores locales, dificultad IA y poderes ON/OFF.
+3. **Online & LAN (Asistente sin complicaciones)**:
+   - **LAN Instantáneo**: abre otra pestaña en el mismo navegador y juega al instante sin internet.
+   - **LAN Wi-Fi con amigos**: ejecuta `pnpm run dev:all`, el servidor detecta automáticamente tu IP Wi-Fi (`/api/lan-info`) y el juego te muestra un botón **`COPIAR LINK LAN`** (`http://TU-IP:3000`) para que cualquiera en tu red entre sin configurar nada.
+   - **Online Global**: conecta tu servidor **Colyseus Cloud** (`wss://...`) o **Supabase Realtime**.
 
 ---
 
-## Jugabilidad, Modos y Controles
-
-### Modos de Juego
-
-| Modo | Regla de Victoria | Duración |
-| :--- | :--- | :--- |
-| `CLASSIC` | Mayor cantidad de goles al finalizar el tiempo | `02:00` |
-| `BLITZ` | Partido arcade rápido de alta intensidad | `01:00` |
-| `FIRST TO X GOALS` | Primer equipo en alcanzar `3`, `5`, `7` o `10` goles | Sin límite |
-| `GOLDEN GOAL` | Muerte súbita: el próximo gol gana | Sin límite |
-
-### Controles por Defecto (Personalizables en `SETTINGS & SQUADS`)
+## Controles
 
 | Acción | Jugador 1 (`P1`) | Jugador 2 (`P2`) |
 | :--- | :---: | :---: |
 | **Moverse** | `W` `A` `S` `D` | `↑` `←` `↓` `→` |
-| **Patear / Pase / Poke Steal** | `F` | `Enter` |
-| **Dash / Regate Steal** | `G` | `Right Shift` |
-| **Barrida (Slide Tackle)** | `H` | `Right Ctrl` |
+| **Patear / Pase / Robo** | `F` | `Enter` |
+| **Dash / Regate** | `G` | `Right Shift` |
+| **Barrida (Slide)** | `H` | `Right Ctrl` |
+| **Activar Poder (100%)** | `E` | `M` |
 | **Pausa / Reanudar** | `Esc` / `Space` | `Esc` / `Space` |
 
 ---
 
-## Manejo de APIs y Seguridad
+## Configuración de Supabase, Google Cloud y Colyseus
 
-El repositorio separa completamente el código cliente de las credenciales privadas de Firebase.
-
-### 1. Modo Offline (por defecto, cero configuración)
-Abre `index.html` directamente en tu navegador o inicia un servidor local. Si no hay configuración de Firebase presente, HalfBall funciona al 100% en modo local (`1v1` a `6v6`, bots, arqueros y audio procedural) sin errores en consola.
-
-### 2. Activar Multijugador Online (3 opciones)
-
-- **Opción A — En tiempo de ejecución desde la UI (`localStorage`)**:
-  1. Entra a `ONLINE MULTIPLAYER · ROOM CODE`.
-  2. Abre el panel **`FIREBASE API CONFIG (JSON / LOCALSTORAGE)`**.
-  3. Pega el JSON de tu proyecto Firebase (`apiKey`, `authDomain`, `databaseURL`, `projectId`, `appId`) y pulsa **`SAVE & CONNECT`**.
-- **Opción B — Mediante variables de entorno (`.env`) y compilación estática**:
-  ```bash
-  cp .env.example .env
-  # Edita .env con tus credenciales reales (nunca lo subas a Git)
-  pnpm run build
-  ```
-  Esto genera `dist/index.html` con `window.HALFBALL_FIREBASE_CONFIG` inyectado para despliegue.
-- **Opción C — GitHub Actions Secrets (`pages.yml`)**:
-  Configura los secrets `FIREBASE_API_KEY`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_DATABASE_URL`, `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, `FIREBASE_MESSAGING_SENDER_ID` y `FIREBASE_APP_ID` en **Settings → Secrets and variables → Actions**.
-
-### 3. Reglas de Firebase Realtime Database
-
-Aplica las reglas de [`firebase/database.rules.json`](firebase/database.rules.json) en tu consola de Firebase para garantizar que:
-- Solo usuarios autenticados (`signInAnonymously`) puedan leer/escribir salas.
-- Solo el `hostUid` pueda cambiar el estado de la sala y publicar `snapshot`.
-- Cada jugador remoto solo pueda escribir en su propio `inputs/{slot}`.
-
-Consulta todos los detalles técnicos en [docs/API.md](docs/API.md).
+1. **Supabase (`supabase/migrations/001_halfball_schema.sql`)**:
+   ```bash
+   supabase login
+   supabase link --project-ref <TU_PROJECT_REF_DE_HALFBALL>
+   pnpm run db:push
+   ```
+   Crea las tablas `profiles`, `story_progress`, `redeemed_codes`, `match_history`, `active_servers`, el trigger automático `handle_new_user()` y todas las políticas RLS.
+2. **Google Cloud OAuth (para botón "Vincular con Google")**:
+   - Crea un ID de cliente OAuth 2.0 (Aplicación Web) en Google Cloud Console.
+   - Origen autorizado: `https://<TU-REF>.supabase.co` y `https://gewodev.github.io`.
+   - URI de redirección autorizada: `https://<TU-REF>.supabase.co/auth/v1/callback`.
+   - Activa Google en **Supabase → Authentication → Providers** pegando Client ID y Client Secret.
+3. **Colyseus (`server/`)**:
+   - Local + LAN: `pnpm run dev:all` (levanta cliente `:3000` + servidor Colyseus `:2567`).
+   - Nube (Colyseus Cloud / Railway / Render / Fly.io): despliega la carpeta `server/` (`pnpm install && pnpm start`) y coloca su URL `wss://...` en `VITE_COLYSEUS_URL`.
 
 ---
 
-## Instalación y Ejecución Local
-
-Requisitos: navegador moderno y **Node.js `>= 20`** (solo necesario para validaciones, tests y build de configuración).
+## Comandos con pnpm
 
 ```bash
-# 1. Clonar el repositorio
-git clone https://github.com/Gewodev/halfball.git
-cd halfball
+# Instalar cliente + servidor Colyseus (workspace completo)
+pnpm install
 
-# 2. Validar código, integridad DOM, secretos y tests con pnpm
-pnpm run check
+# Levantar Juego + Servidor Colyseus + Detección LAN Wi-Fi juntos
+pnpm run dev:all
 
-# 3. Servir localmente (o abrir index.html directamente en el navegador)
+# Solo cliente Vite o solo servidor Colyseus
 pnpm run dev
+pnpm run server
+
+# Validar sintaxis, secretos, esquema SQL, tests y build de Vite
+pnpm run check
 ```
 
 ---
 
-## Estrategia de Ramificaciones (Git Flow)
+## Ramificaciones (Git Flow)
 
-El repositorio está estructurado con ramas claras para desarrollo ordenado:
+- `main`: versión estable desplegada automáticamente en [GitHub Pages](https://gewodev.github.io/halfball/).
+- `develop`: rama de integración continua validada por CI.
+- `feature/*`, `fix/*`, `docs/*`: ramas de trabajo con Pull Request hacia `develop`.
 
-| Rama | Propósito | Política |
-| :--- | :--- | :--- |
-| `main` | Versión estable de producción y despliegue en GitHub Pages | Solo recibe merges validados por CI |
-| `develop` | Rama principal de integración de nuevas características | Base para crear ramas de trabajo |
-| `feature/*` | Nuevas funcionalidades (ej. `feature/touch-gamepad`) | Pull Request hacia `develop` |
-| `fix/*` | Corrección de errores específicos (ej. `fix/online-sync`) | Pull Request hacia `develop` o `main` |
-| `docs/*` | Cambios de documentación, README o guías | Pull Request hacia `develop` |
-
----
-
-## Validación, Pruebas y CI/CD
-
-Cada `push` o `pull_request` sobre `main` y `develop` ejecuta automáticamente [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
-
-1. `node scripts/validate.mjs`: verifica sintaxis JS de `index.html`, existencia de todos los IDs DOM referenciados, validez JSON de reglas/paquete y ausencia de claves expuestas.
-2. `node --test tests/smoke.test.mjs`: ejecuta pruebas automatizadas sobre presets de cancha, modos de juego, dificultad de IA, configuración Firebase y lógica multijugador.
-3. `node scripts/generate-config.mjs --dist`: verifica la generación limpia del artefacto de distribución en `dist/index.html`.
-
----
-
-## Contribución y Licencia
-
-- Lee [CONTRIBUTING.md](CONTRIBUTING.md) y [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) antes de abrir un Pull Request.
-- Usa las plantillas de Issues en `.github/ISSUE_TEMPLATE/` para reportar errores o proponer mejoras.
-- Distribuido bajo licencia **MIT** — consulta [LICENSE](LICENSE).
+Consulta [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) y [LICENSE](LICENSE).

@@ -1,0 +1,329 @@
+import './styles/tokens.css';
+import './styles/layout.css';
+import './styles/components.css';
+
+import { getStoryPhase, STORY_PHASES } from './data/story.js';
+import { GameEngine } from './engine/simulation.js';
+import { renderAuthBackdrop, renderGameFrame, renderHeroPreview } from './engine/renderer.js';
+import { databaseManager } from './services/db/index.js';
+import { multiplayer } from './services/multiplayer.js';
+import { profileStore } from './services/profileStore.js';
+import { sound } from './services/sound.js';
+import { mountAuthScreen } from './ui/authScreen.js';
+import { mountHubScreen } from './ui/hubScreen.js';
+import { mountHud } from './ui/hud.js';
+import { openLockerModal } from './ui/lockerModal.js';
+import { openPowersModal } from './ui/powersModal.js';
+import { openStoryModal } from './ui/storyModal.js';
+import { openLocalModal } from './ui/localModal.js';
+import { openOnlineModal } from './ui/onlineModal.js';
+import { openSettingsModal } from './ui/settingsModal.js';
+import { showToast } from './ui/toast.js';
+
+const mainCanvas = document.getElementById('gameCanvas');
+const authContainer = document.getElementById('auth-screen');
+const hubContainer = document.getElementById('hub-screen');
+const hudContainer = document.getElementById('hud-root');
+const modalRoot = document.getElementById('modal-root');
+
+const uiPrefs = {
+  touchPad: Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+};
+
+let appView = 'AUTH'; // 'AUTH' | 'HUB' | 'MATCH'
+let lastRewardInfo = null;
+let hudCtrl = null;
+let hubCtrl = null;
+let authCtrl = null;
+
+const engine = new GameEngine({
+  onScreenChange: () => {
+    hudCtrl?.sync();
+  },
+  onHudTick: () => {
+    hudCtrl?.sync();
+  },
+  onMatchEnd: async (summary) => {
+    lastRewardInfo = null;
+    if (multiplayer.active && multiplayer.isHost) {
+      multiplayer.finishMatchStatus();
+    }
+    const enrichedSummary = {
+      ...summary,
+      pitchId: engine.pitch.id || 'NORMAL',
+      playersCount: engine.state.players.length
+    };
+    if (summary.modeKind === 'STORY' && summary.storyPhase) {
+      if (summary.won) {
+        const diff = summary.scores.LEFT - summary.scores.RIGHT;
+        const res = await profileStore.recordStoryVictory(summary.storyPhase, diff);
+        const nextPhase = summary.storyPhase.id < STORY_PHASES.length
+          ? getStoryPhase(summary.storyPhase.id + 1)
+          : null;
+        lastRewardInfo = {
+          text: `¡${summary.storyPhase.code} COMPLETADA! +${res.coinsEarned}🪙 · ${'★'.repeat(res.stars)}${res.newlyUnlocked.length ? ` · ${res.newlyUnlocked.length} DESBLOQUEO(S)!` : ''}`,
+          nextPhase
+        };
+        sound.rewardFanfare();
+      } else {
+        const coins = await profileStore.recordQuickMatchReward(false, summary.scores.LEFT, enrichedSummary);
+        lastRewardInfo = {
+          text: `Inténtalo de nuevo contra ${summary.storyPhase.bossName}. (+${coins}🪙 por esfuerzo)`,
+          nextPhase: null
+        };
+      }
+    } else if (!multiplayer.active || multiplayer.isHost) {
+      const coins = await profileStore.recordQuickMatchReward(summary.won, summary.scores.LEFT, enrichedSummary);
+      lastRewardInfo = {
+        text: `Recompensa de partido: +${coins} monedas 🪙`,
+        nextPhase: null
+      };
+    }
+    hudCtrl?.showGameOverRewards(summary, lastRewardInfo);
+    hubCtrl?.refresh();
+  }
+});
+
+function setAppView(next) {
+  appView = next;
+  authContainer.classList.toggle('hidden', next !== 'AUTH');
+  hubContainer.classList.toggle('hidden', next !== 'HUB');
+  if (next === 'HUB') hubCtrl?.refresh();
+  if (next === 'AUTH') authCtrl?.refresh();
+  hudCtrl?.sync();
+}
+
+function triggerLocalAction(action) {
+  if (appView !== 'MATCH' || engine.state.screen !== 'PLAYING') return;
+  if (multiplayer.active && !multiplayer.isHost) {
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown, action);
+    return;
+  }
+  const localP = engine.state.players.find(p =>
+    !p.isBot && (multiplayer.active ? p.onlineSlot === multiplayer.localSlot : p.index === 0)
+  );
+  if (localP) engine.triggerAction(localP, action);
+}
+
+function startStoryPhase(phase) {
+  setAppView('MATCH');
+  engine.startMatch({
+    modeKind: 'STORY',
+    storyPhase: phase,
+    profile: profileStore.activeProfile
+  });
+}
+
+function startLocalMatch(matchConfig) {
+  setAppView('MATCH');
+  engine.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig,
+    profile: profileStore.activeProfile
+  });
+}
+
+function startMultiplayerMatch() {
+  setAppView('MATCH');
+  engine.startMatch({
+    modeKind: 'MULTIPLAYER',
+    matchConfig: multiplayer.roomConfig,
+    profile: profileStore.activeProfile,
+    mpState: multiplayer
+  });
+}
+
+hudCtrl = mountHud(hudContainer, engine, uiPrefs, {
+  onKickoff: () => {
+    if (multiplayer.active && !multiplayer.isHost) {
+      multiplayer.sendInput(engine.config.controls[0], engine.keysDown, 'kickoff');
+    } else {
+      engine.resumeFromKickoff();
+    }
+  },
+  onTriggerLocalAction: triggerLocalAction,
+  onRestart: () => {
+    if (multiplayer.active) {
+      if (!multiplayer.isHost) return;
+      multiplayer.startMatch();
+      startMultiplayerMatch();
+    } else if (engine.storyPhase) {
+      startStoryPhase(engine.storyPhase);
+    } else {
+      startLocalMatch(engine.config);
+    }
+  },
+  onNextStory: () => {
+    if (lastRewardInfo?.nextPhase) startStoryPhase(lastRewardInfo.nextPhase);
+  },
+  onExitToHub: async () => {
+    if (multiplayer.active) await multiplayer.leaveRoom(false);
+    engine.setScreen('IDLE');
+    setAppView('HUB');
+  }
+});
+
+multiplayer.attachEngineHooks({
+  onRemoteMatchStart: () => startMultiplayerMatch(),
+  onRemoteAction: (slot, action) => {
+    if (action === 'kickoff' && engine.state.screen === 'KICKOFF') {
+      engine.resumeFromKickoff();
+      return;
+    }
+    const player = engine.state.players.find(p => p.onlineSlot === slot);
+    if (player && !player.isBot && ['kick', 'dash', 'slide', 'power'].includes(action)) {
+      engine.triggerAction(player, action);
+    }
+  },
+  onRemoteSnapshot: (snap, players) => engine.applySnapshot(snap, players)
+});
+
+authCtrl = mountAuthScreen(authContainer, {
+  onAuthenticated: () => setAppView('HUB')
+});
+
+hubCtrl = mountHubScreen(hubContainer, {
+  onLogout: async () => {
+    await profileStore.logout();
+    setAppView('AUTH');
+  },
+  onOpenLocker: () => openLockerModal(modalRoot, { onClose: () => hubCtrl.refresh() }),
+  onOpenPowers: () => openPowersModal(modalRoot, { onClose: () => hubCtrl.refresh() }),
+  onOpenStory: () => openStoryModal(modalRoot, {
+    onPlayPhase: startStoryPhase,
+    onClose: () => hubCtrl.refresh()
+  }),
+  onOpenLocal: () => openLocalModal(modalRoot, engine.config, {
+    onStartMatch: startLocalMatch,
+    onClose: () => hubCtrl.refresh()
+  }),
+  onOpenOnline: () => openOnlineModal(modalRoot, {
+    onStartMultiplayerMatch: startMultiplayerMatch,
+    onClose: () => hubCtrl.refresh()
+  }),
+  onOpenSettings: () => openSettingsModal(modalRoot, engine.config, uiPrefs, {
+    onSave: ({ controls, specialEffects, touchPad }) => {
+      engine.config.controls = controls;
+      engine.config.specialEffects = specialEffects;
+      uiPrefs.touchPad = touchPad;
+      hudCtrl.sync();
+      showToast('Ajustes guardados');
+    },
+    onLogout: async () => {
+      await profileStore.logout();
+      setAppView('AUTH');
+    },
+    onClose: () => hubCtrl.refresh()
+  })
+});
+
+window.addEventListener('keydown', (e) => {
+  const tag = document.activeElement?.tagName || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (appView !== 'MATCH') return;
+
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+    e.preventDefault();
+  }
+
+  if (e.code === 'Escape') {
+    if (multiplayer.active && !multiplayer.isHost) return;
+    if (engine.state.screen === 'PLAYING') {
+      sound.uiClick();
+      engine.setScreen('PAUSED');
+    } else if (engine.state.screen === 'PAUSED') {
+      sound.uiClick();
+      engine.setScreen('PLAYING');
+    }
+    return;
+  }
+
+  if (engine.state.screen === 'KICKOFF' && (e.code === 'Space' || e.code === 'Enter')) {
+    if (multiplayer.active && !multiplayer.isHost) {
+      multiplayer.sendInput(engine.config.controls[0], engine.keysDown, 'kickoff');
+    } else {
+      engine.resumeFromKickoff();
+    }
+    return;
+  }
+
+  if (!engine.keysDown.has(e.code) && engine.state.screen === 'PLAYING') {
+    if (multiplayer.active && !multiplayer.isHost) {
+      const c = engine.config.controls[0];
+      let act = null;
+      if (e.code === c.kick) act = 'kick';
+      if (e.code === c.dash) act = 'dash';
+      if (e.code === c.slide) act = 'slide';
+      if (e.code === c.power) act = 'power';
+      if (act) multiplayer.sendInput(c, engine.keysDown, act);
+    } else {
+      for (const p of engine.state.players) {
+        if (p.isBot || !p.controls) continue;
+        if (multiplayer.active && p.onlineSlot !== multiplayer.localSlot) continue;
+        let act = null;
+        if (e.code === p.controls.kick) act = 'kick';
+        if (e.code === p.controls.dash) act = 'dash';
+        if (e.code === p.controls.slide) act = 'slide';
+        if (e.code === p.controls.power) act = 'power';
+        if (act) engine.triggerAction(p, act);
+      }
+    }
+  }
+
+  engine.keysDown.add(e.code);
+  if (multiplayer.active && !multiplayer.isHost) {
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown);
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  engine.keysDown.delete(e.code);
+  if (multiplayer.active && !multiplayer.isHost && appView === 'MATCH') {
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown);
+  }
+});
+
+window.addEventListener('blur', () => {
+  engine.keysDown.clear();
+  if (multiplayer.active && !multiplayer.isHost && appView === 'MATCH') {
+    multiplayer.sendInput(engine.config.controls[0], engine.keysDown);
+  }
+});
+
+let lastTs = 0;
+function loop(ts) {
+  if (!lastTs) lastTs = ts;
+  const dt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
+  lastTs = ts;
+  const timeSec = ts / 1000;
+
+  if (appView === 'MATCH') {
+    if (multiplayer.active && !multiplayer.isHost) {
+      engine.interpolate(dt);
+    } else {
+      engine.update(dt, multiplayer);
+    }
+    renderGameFrame(mainCanvas, engine, timeSec);
+    if (multiplayer.active && multiplayer.isHost) {
+      multiplayer.publishSnapshot(ts, engine);
+    }
+  } else {
+    renderAuthBackdrop(mainCanvas, timeSec);
+    if (appView === 'HUB' && profileStore.activeProfile) {
+      const heroCanvas = hubCtrl?.getHeroCanvas();
+      if (heroCanvas) renderHeroPreview(heroCanvas, profileStore.activeProfile, timeSec);
+    }
+  }
+
+  requestAnimationFrame(loop);
+}
+
+async function bootstrap() {
+  await databaseManager.init();
+  await multiplayer.autoSelectBestTransport();
+  const restored = await profileStore.restoreSession();
+  setAppView(restored ? 'HUB' : 'AUTH');
+  requestAnimationFrame(loop);
+}
+
+bootstrap();

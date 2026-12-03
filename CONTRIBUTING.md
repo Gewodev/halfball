@@ -19,7 +19,7 @@
    git checkout -b feature/mi-mejora
    ```
 2. Realiza cambios pequeños, enfocados y mantén compatibilidad con ejecución sin bundler.
-3. Nunca incluyas claves reales en `.env`, `config/firebase.config.js` ni en `index.html`.
+3. Nunca incluyas claves reales en `.env`, `config/runtime.config.js` ni en `src/`.
 4. Ejecuta las validaciones locales antes de subir cambios:
    ```bash
    pnpm run check
