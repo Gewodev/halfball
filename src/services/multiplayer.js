@@ -3,6 +3,7 @@ import { GAME_MODES, MAX_ONLINE_SLOTS } from '../data/constants.js';
 import { resolveRuntimeConfig } from './db/config.js';
 import { databaseManager } from './db/index.js';
 import { lanChannel } from './lanChannel.js';
+import { WebRtcBridge } from './webrtcBridge.js';
 
 function makeRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -32,6 +33,8 @@ class MultiplayerManager {
     this.isPublic = true;
     this.maxPlayers = MAX_ONLINE_SLOTS;
     this.localSlot = -1;
+    this.localUid = '';
+    this.p2pConnected = false;
     this.players = {};
     this.roomConfig = {
       modeIndex: 0,
@@ -64,8 +67,81 @@ class MultiplayerManager {
 
     this.listeners = new Set();
     this.engineHooks = null;
+    this.webrtc = new WebRtcBridge({
+      onSignal: (peerUid, signal) => this.sendRtcSignal(peerUid, signal),
+      onData: (peerUid, msg) => this.handleP2pData(peerUid, msg),
+      onPeerStateChange: () => {
+        this.p2pConnected = this.isHost
+          ? this.webrtc.openPeerCount() > 0
+          : this.webrtc.isClientP2pOpen();
+        this.emit();
+      }
+    });
 
     lanChannel.onMessage(msg => this.handleLanMessage(msg));
+  }
+
+  getLinkBadgeLabel() {
+    if (this.p2pConnected) return 'P2P';
+    if (this.transport === 'lan') return 'LAN';
+    if (this.transport === 'colyseus') return '10v10';
+    return 'NUBE';
+  }
+
+  applyRemoteInput(slot, x, y, action = null, actionSeq = 0) {
+    if (!this.isHost || slot === undefined || slot === null) return;
+    this.remoteInputs[slot] = { x: Number(x) || 0, y: Number(y) || 0 };
+    if (action && actionSeq > (this.lastActionSeq[slot] || 0)) {
+      this.lastActionSeq[slot] = actionSeq;
+      this.engineHooks?.onRemoteAction?.(slot, action);
+    }
+  }
+
+  recordLatencySample(rawMs) {
+    const sample = Math.max(1, Math.min(999, Math.round(rawMs)));
+    this.latencyMs = this.latencyMs ? Math.round(this.latencyMs * 0.65 + sample * 0.35) : sample;
+  }
+
+  sendRtcSignal(peerUid, signal) {
+    if (!this.active || !peerUid || !signal) return;
+    if (this.transport === 'colyseus' && this.colyseusRoom) {
+      this.colyseusRoom.send('rtc_signal', { toUid: peerUid, signal });
+    } else if (this.transport === 'supabase' && this.supabaseChannel) {
+      this.supabaseChannel.send({
+        type: 'broadcast',
+        event: 'rtc_signal',
+        payload: { fromUid: this.localUid, toUid: peerUid, signal }
+      });
+    }
+  }
+
+  syncHostWebRtcPeers() {
+    if (!this.active || !this.isHost || this.transport === 'lan') return;
+    const remoteUids = new Set();
+    for (const p of Object.values(this.players || {})) {
+      if (p?.uid && p.uid !== this.localUid) {
+        remoteUids.add(p.uid);
+        if (!this.webrtc.hasPeer(p.uid)) {
+          this.webrtc.connectAsHost(p.uid);
+        }
+      }
+    }
+    for (const existing of [...this.webrtc.peers.keys()]) {
+      if (!remoteUids.has(existing)) this.webrtc.removePeer(existing);
+    }
+  }
+
+  handleP2pData(peerUid, msg) {
+    if (!this.active || !msg) return;
+    if (msg.type === 'SNAP' && !this.isHost && msg.snap) {
+      this.engineHooks?.onRemoteSnapshot?.(msg.snap, this.players);
+    } else if (msg.type === 'IN' && this.isHost) {
+      this.applyRemoteInput(msg.slot, msg.x, msg.y, msg.action, msg.actionSeq);
+    } else if (msg.type === 'PING' && this.isHost) {
+      this.webrtc.sendToAll({ type: 'PONG', to: peerUid, t: msg.t });
+    } else if (msg.type === 'PONG' && !this.isHost && (!msg.to || msg.to === this.localUid)) {
+      this.recordLatencySample((Date.now() - (msg.t || Date.now())) * 0.5);
+    }
   }
 
   onChange(fn) {
@@ -139,8 +215,11 @@ class MultiplayerManager {
   }
 
   getMyParticipant(profile) {
+    const uniqueUid = `${profile?.id || 'guest'}:${lanChannel.clientId}`;
+    this.localUid = uniqueUid;
     return {
-      uid: profile?.id || lanChannel.clientId,
+      uid: uniqueUid,
+      profileId: profile?.id || null,
       name: (profile?.username || 'JUGADOR').slice(0, 12).toUpperCase(),
       team: 'LEFT',
       outfit: profile?.outfit || {},
@@ -184,13 +263,12 @@ class MultiplayerManager {
       this.roomCode = msg.code;
       this.localSlot = msg.slot;
       this.applyRoomStateObj(msg.room);
-      this.startLanPing();
+      this.startNetPing();
       this.emit();
     } else if (msg.type === 'LAN_PING' && this.active && this.isHost && msg.code === this.roomCode) {
       lanChannel.send({ type: 'LAN_PONG', code: this.roomCode, to: msg.sender, t: msg.t });
     } else if (msg.type === 'LAN_PONG' && msg.to === lanChannel.clientId && msg.code === this.roomCode) {
-      const rtt = Math.max(1, Math.round((Date.now() - (msg.t || Date.now())) * 0.5));
-      this.latencyMs = this.latencyMs ? Math.round(this.latencyMs * 0.65 + rtt * 0.35) : rtt;
+      this.recordLatencySample((Date.now() - (msg.t || Date.now())) * 0.5);
     } else if (msg.type === 'ROOM_STATE' && this.active && !this.isHost && msg.code === this.roomCode) {
       const prevStatus = this.roomStatus;
       this.applyRoomStateObj(msg.room);
@@ -214,14 +292,8 @@ class MultiplayerManager {
     } else if (msg.type === 'CLOSE_ROOM' && this.active && !this.isHost && msg.code === this.roomCode) {
       this.leaveRoom(false);
     } else if (msg.type === 'INPUT' && this.active && this.isHost && msg.code === this.roomCode) {
-      this.remoteInputs[msg.slot] = { x: msg.x || 0, y: msg.y || 0 };
-      if (msg.actionSeq > (this.lastActionSeq[msg.slot] || 0)) {
-        this.lastActionSeq[msg.slot] = msg.actionSeq;
-        this.engineHooks?.onRemoteAction?.(msg.slot, msg.action);
-      }
+      this.applyRemoteInput(msg.slot, msg.x, msg.y, msg.action, msg.actionSeq);
     } else if (msg.type === 'SNAPSHOT' && this.active && !this.isHost && msg.code === this.roomCode) {
-      const rawLat = Math.max(1, Date.now() - (msg.ts || Date.now()));
-      this.latencyMs = this.latencyMs ? Math.round(this.latencyMs * 0.7 + rawLat * 0.3) : rawLat;
       this.engineHooks?.onRemoteSnapshot?.(msg.snap, this.players);
     }
   }
@@ -339,9 +411,6 @@ class MultiplayerManager {
     }
 
     if (this.transport === 'colyseus') {
-      if (!this.colyseusClient || this.colyseusClient.settings?.hostname !== undefined) {
-        this.colyseusClient = new Client(this.colyseusUrl);
-      }
       this.colyseusClient = new Client(this.colyseusUrl);
       const room = await this.colyseusClient.create('halfball', {
         code,
@@ -367,7 +436,7 @@ class MultiplayerManager {
     this.localSlot = 0;
     this.roomStatus = 'lobby';
     this.players = { '0': me };
-    this.wireSupabaseChannel(code);
+    this.wireSupabaseChannel(code, null, me.profileId);
     await this.syncSupabaseDirectory(profile, code);
     this.emit();
     return code;
@@ -422,11 +491,13 @@ class MultiplayerManager {
 
     room.onMessage('promoted_host', () => {
       this.isHost = true;
+      this.syncHostWebRtcPeers();
       this.emit();
     });
 
     room.onMessage('room_state', (state) => {
       this.applyRoomStateObj(state);
+      if (this.isHost) this.syncHostWebRtcPeers();
       this.emit();
     });
 
@@ -439,12 +510,7 @@ class MultiplayerManager {
     });
 
     room.onMessage('remote_input', (msg) => {
-      if (!this.isHost) return;
-      this.remoteInputs[msg.slot] = { x: msg.x || 0, y: msg.y || 0 };
-      if (msg.actionSeq > (this.lastActionSeq[msg.slot] || 0)) {
-        this.lastActionSeq[msg.slot] = msg.actionSeq;
-        this.engineHooks?.onRemoteAction?.(msg.slot, msg.action);
-      }
+      this.applyRemoteInput(msg?.slot, msg?.x, msg?.y, msg?.action, msg?.actionSeq);
     });
 
     room.onMessage('snapshot', (snap) => {
@@ -452,9 +518,14 @@ class MultiplayerManager {
       this.engineHooks?.onRemoteSnapshot?.(snap, this.players);
     });
 
+    room.onMessage('rtc_signal', (msg) => {
+      if (!msg?.fromUid || !msg?.signal) return;
+      this.webrtc.handleSignal(msg.fromUid, msg.signal);
+    });
+
     room.onMessage('pong', (msg) => {
-      if (msg?.clientTs) {
-        this.latencyMs = Math.max(1, Math.round((Date.now() - msg.clientTs) * 0.5));
+      if (msg?.clientTs && !this.p2pConnected) {
+        this.recordLatencySample((Date.now() - msg.clientTs) * 0.5);
         this.emit();
       }
     });
@@ -464,16 +535,10 @@ class MultiplayerManager {
     });
 
     room.send('sync_me');
-
-    if (this.pingTimer) clearInterval(this.pingTimer);
-    this.pingTimer = setInterval(() => {
-      if (this.colyseusRoom) {
-        this.colyseusRoom.send('ping', { clientTs: Date.now() });
-      }
-    }, 2500);
+    this.startNetPing();
   }
 
-  wireSupabaseChannel(code, joiningParticipant = null) {
+  wireSupabaseChannel(code, joiningParticipant = null, hostProfileId = null) {
     const sb = databaseManager.getSupabaseClient();
     if (!sb) return;
     const channel = sb.channel(`halfball-room-${code}`, { config: { broadcast: { self: false } } });
@@ -493,12 +558,14 @@ class MultiplayerManager {
         this.players[String(slot)] = { ...payload.participant, team };
         channel.send({ type: 'broadcast', event: 'join_ok', payload: { to: payload.participant.uid, slot, room: this.buildRoomStateObj() } });
         channel.send({ type: 'broadcast', event: 'room_state', payload: this.buildRoomStateObj() });
+        this.syncHostWebRtcPeers();
         this.emit();
       })
       .on('broadcast', { event: 'join_ok' }, ({ payload }) => {
         if (this.isHost || !joiningParticipant || payload.to !== joiningParticipant.uid) return;
         this.localSlot = payload.slot;
         this.applyRoomStateObj(payload.room);
+        this.startNetPing();
         this.emit();
       })
       .on('broadcast', { event: 'room_state' }, ({ payload }) => {
@@ -506,6 +573,8 @@ class MultiplayerManager {
         const prev = this.roomStatus;
         this.applyRoomStateObj(payload);
         if (prev !== 'playing' && this.roomStatus === 'playing') {
+          this.lastInputDir = '';
+          this.remoteInputs = {};
           this.engineHooks?.onRemoteMatchStart?.(this);
         }
         this.emit();
@@ -520,17 +589,24 @@ class MultiplayerManager {
         }
       })
       .on('broadcast', { event: 'input' }, ({ payload }) => {
-        if (!this.isHost) return;
-        this.remoteInputs[payload.slot] = { x: payload.x || 0, y: payload.y || 0 };
-        if (payload.actionSeq > (this.lastActionSeq[payload.slot] || 0)) {
-          this.lastActionSeq[payload.slot] = payload.actionSeq;
-          this.engineHooks?.onRemoteAction?.(payload.slot, payload.action);
-        }
+        this.applyRemoteInput(payload?.slot, payload?.x, payload?.y, payload?.action, payload?.actionSeq);
       })
       .on('broadcast', { event: 'snapshot' }, ({ payload }) => {
-        if (this.isHost) return;
-        this.latencyMs = Math.max(1, Date.now() - (payload.ts || Date.now()));
+        if (this.isHost || !payload?.snap) return;
         this.engineHooks?.onRemoteSnapshot?.(payload.snap, this.players);
+      })
+      .on('broadcast', { event: 'ping' }, ({ payload }) => {
+        if (!this.isHost || !payload?.t) return;
+        channel.send({ type: 'broadcast', event: 'pong', payload: { to: payload.fromUid, t: payload.t } });
+      })
+      .on('broadcast', { event: 'pong' }, ({ payload }) => {
+        if (this.isHost || this.p2pConnected || (payload?.to && payload.to !== this.localUid)) return;
+        if (payload?.t) this.recordLatencySample((Date.now() - payload.t) * 0.5);
+      })
+      .on('broadcast', { event: 'rtc_signal' }, ({ payload }) => {
+        if (!payload?.fromUid || !payload?.signal) return;
+        if (payload.toUid && payload.toUid !== this.localUid && !(payload.toUid === 'HOST' && this.isHost)) return;
+        this.webrtc.handleSignal(payload.fromUid, payload.signal);
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED' && !this.isHost && joiningParticipant) {
@@ -539,12 +615,15 @@ class MultiplayerManager {
       });
 
     if (this.isHost) {
+      const validProfileId = hostProfileId && !String(hostProfileId).startsWith('guest') && !String(hostProfileId).startsWith('local_')
+        ? hostProfileId
+        : null;
       this.heartbeatTimer = setInterval(() => {
-        if (this.active && this.isHost && this.isPublic && databaseManager.isSupabaseActive) {
+        if (this.active && this.isHost && this.isPublic && validProfileId && databaseManager.isSupabaseActive) {
           const mode = GAME_MODES[this.roomConfig.modeIndex] || GAME_MODES[0];
           databaseManager.supabase.upsertPublicServer({
             code: this.roomCode,
-            host_id: this.players['0']?.uid,
+            host_id: validProfileId,
             host_name: this.players['0']?.name || 'HOST',
             name: this.roomName,
             transport: 'supabase',
@@ -623,13 +702,24 @@ class MultiplayerManager {
     }
   }
 
-  startLanPing() {
+  startNetPing() {
     if (this.pingTimer) clearInterval(this.pingTimer);
-    this.pingTimer = setInterval(() => {
-      if (this.active && !this.isHost && this.transport === 'lan') {
-        lanChannel.send({ type: 'LAN_PING', code: this.roomCode, t: Date.now() });
+    const sendOnce = () => {
+      if (!this.active || this.isHost) return;
+      const now = Date.now();
+      if (this.webrtc.isClientP2pOpen() && this.webrtc.sendToHost({ type: 'PING', t: now })) {
+        return;
       }
-    }, 2000);
+      if (this.transport === 'lan') {
+        lanChannel.send({ type: 'LAN_PING', code: this.roomCode, t: now });
+      } else if (this.transport === 'colyseus' && this.colyseusRoom) {
+        this.colyseusRoom.send('ping', { clientTs: now });
+      } else if (this.transport === 'supabase' && this.supabaseChannel) {
+        this.supabaseChannel.send({ type: 'broadcast', event: 'ping', payload: { fromUid: this.localUid, t: now } });
+      }
+    };
+    setTimeout(sendOnce, 350);
+    this.pingTimer = setInterval(sendOnce, 2000);
   }
 
   async startMatch() {
@@ -638,6 +728,7 @@ class MultiplayerManager {
     this.lastInputDir = '';
     this.remoteInputs = {};
     this.lastSnapshotAt = 0;
+    this.syncHostWebRtcPeers();
     if (this.transport === 'colyseus' && this.colyseusRoom) {
       this.colyseusRoom.send('start_match');
     } else if (this.transport === 'lan') {
@@ -661,11 +752,10 @@ class MultiplayerManager {
     }
   }
 
-  sendInput(controls, keysDown, action = null, analogVec = null) {
-    if (!this.active || this.isHost || this.localSlot < 0) return;
+  _computeInputVector(controls, keysDown, analogVec = null) {
     let x = 0;
     let y = 0;
-    if (controls) {
+    if (controls && keysDown) {
       if (keysDown.has(controls.left) || keysDown.has('ArrowLeft')) x -= 1;
       if (keysDown.has(controls.right) || keysDown.has('ArrowRight')) x += 1;
       if (keysDown.has(controls.up) || keysDown.has('ArrowUp')) y -= 1;
@@ -684,9 +774,26 @@ class MultiplayerManager {
     }
     x = Math.round(x * 100) / 100;
     y = Math.round(y * 100) / 100;
-    const dirKey = `${x},${y}`;
+    return { x, y, dirKey: `${x},${y}` };
+  }
+
+  _dispatchClientInput(payload) {
+    if (this.webrtc.isClientP2pOpen() && this.webrtc.sendToHost({ type: 'IN', slot: this.localSlot, ...payload })) {
+      return;
+    }
+    if (this.transport === 'colyseus' && this.colyseusRoom) {
+      this.colyseusRoom.send('input', payload);
+    } else if (this.transport === 'lan') {
+      lanChannel.send({ type: 'INPUT', code: this.roomCode, slot: this.localSlot, ...payload });
+    } else if (this.transport === 'supabase' && this.supabaseChannel) {
+      this.supabaseChannel.send({ type: 'broadcast', event: 'input', payload: { slot: this.localSlot, ...payload } });
+    }
+  }
+
+  sendInput(controls, keysDown, action = null, analogVec = null) {
+    if (!this.active || this.isHost || this.localSlot < 0) return;
+    const { x, y, dirKey } = this._computeInputVector(controls, keysDown, analogVec);
     const now = performance.now();
-    // Never throttle direction changes or discrete actions; only deduplicate unchanged direction heartbeats.
     if (!action && dirKey === this.lastInputDir && now - this.lastInputSentAt < 25) return;
     this.lastInputDir = dirKey;
     this.lastInputSentAt = now;
@@ -697,28 +804,48 @@ class MultiplayerManager {
       payload.action = action;
       payload.actionSeq = this.actionSeq;
     }
+    this._dispatchClientInput(payload);
+  }
 
-    if (this.transport === 'colyseus' && this.colyseusRoom) {
-      this.colyseusRoom.send('input', payload);
-    } else if (this.transport === 'lan') {
-      lanChannel.send({ type: 'INPUT', code: this.roomCode, slot: this.localSlot, ...payload });
-    } else if (this.transport === 'supabase' && this.supabaseChannel) {
-      this.supabaseChannel.send({ type: 'broadcast', event: 'input', payload: { slot: this.localSlot, ...payload } });
-    }
+  sendInputHeartbeat(controls, keysDown, analogVec = null) {
+    if (!this.active || this.isHost || this.localSlot < 0) return;
+    const { x, y, dirKey } = this._computeInputVector(controls, keysDown, analogVec);
+    const now = performance.now();
+    const isMoving = x !== 0 || y !== 0;
+    const minInterval = isMoving ? 90 : 260;
+    if (dirKey === this.lastInputDir && now - this.lastInputSentAt < minInterval) return;
+    this.lastInputDir = dirKey;
+    this.lastInputSentAt = now;
+    this._dispatchClientInput({ x, y });
   }
 
   publishSnapshot(timestamp, engine, forceMeta = false) {
-    const minInterval = this.transport === 'lan' ? 16 : (this.transport === 'colyseus' ? 20 : 45);
+    const remoteUids = Object.values(this.players || {})
+      .filter(p => p?.uid && p.uid !== this.localUid)
+      .map(p => p.uid);
+    const allP2p = remoteUids.length > 0 && remoteUids.every(u => this.webrtc.hasOpenPeer(u));
+    const minInterval = (this.transport === 'lan' || allP2p)
+      ? 16
+      : (this.transport === 'colyseus' ? 20 : 50);
+
     if (!this.active || !this.isHost || (!forceMeta && timestamp - this.lastSnapshotAt < minInterval)) return;
     this.lastSnapshotAt = timestamp;
     const snap = engine.serializeSnapshot(Date.now(), forceMeta);
 
-    if (this.transport === 'colyseus' && this.colyseusRoom) {
-      this.colyseusRoom.send('snapshot', snap);
-    } else if (this.transport === 'lan') {
-      lanChannel.send({ type: 'SNAPSHOT', code: this.roomCode, ts: Date.now(), snap });
-    } else if (this.transport === 'supabase' && this.supabaseChannel) {
-      this.supabaseChannel.send({ type: 'broadcast', event: 'snapshot', payload: { ts: Date.now(), snap } });
+    if (this.transport === 'lan') {
+      lanChannel.send({ type: 'SNAPSHOT', code: this.roomCode, snap });
+      return;
+    }
+
+    if (remoteUids.length > 0) {
+      this.webrtc.sendToAll({ type: 'SNAP', snap });
+    }
+    if (!allP2p || forceMeta) {
+      if (this.transport === 'colyseus' && this.colyseusRoom) {
+        this.colyseusRoom.send('snapshot', snap);
+      } else if (this.transport === 'supabase' && this.supabaseChannel) {
+        this.supabaseChannel.send({ type: 'broadcast', event: 'snapshot', payload: { snap } });
+      }
     }
   }
 
@@ -734,6 +861,9 @@ class MultiplayerManager {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
+
+    this.webrtc.closeAll();
+    this.p2pConnected = false;
 
     if (this.colyseusRoom) {
       const r = this.colyseusRoom;
@@ -760,6 +890,8 @@ class MultiplayerManager {
     this.isHost = false;
     this.roomCode = null;
     this.localSlot = -1;
+    this.localUid = '';
+    this.p2pConnected = false;
     this.players = {};
     this.roomStatus = 'lobby';
     this.remoteInputs = {};

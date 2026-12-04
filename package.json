@@ -1,7 +1,7 @@
 {
   "name": "halfball",
-  "version": "3.0.0",
-  "description": "HalfBall v3.0 — Action-Cinema Football Online RPG (Vite + Supabase + Colyseus 10v10 + Ultra-Fluid 60Hz LAN).",
+  "version": "3.1.0",
+  "description": "HalfBall v3.1 — Pixel-Art Football Arena RPG (WebRTC P2P Zero-Lag + Colyseus 10v10 + Supabase + 2P Same Laptop).",
   "private": false,
   "type": "module",
   "packageManager": "pnpm@11.2.2",

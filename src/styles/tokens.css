@@ -1,19 +1,19 @@
 :root {
-  /* Modern Esports-Arcade Stadium Palette */
-  --bg-night: #080c18;
-  --bg-deep: #0f162b;
-  --panel-slate: #161f3b;
-  --panel-slate-hi: #24315c;
-  --panel-dark: #0c1224;
+  /* Retro-Arcade Pixel Stadium Palette */
+  --bg-night: #090d1a;
+  --bg-deep: #10162b;
+  --panel-slate: #182140;
+  --panel-slate-hi: #273566;
+  --panel-dark: #0d1328;
   --parchment: #f8ebd0;
   --parchment-dark: #dcc38f;
   --ink-dark: #1b130c;
 
-  /* Crisp Gold & Midnight Borders */
-  --frame-gold: #ffd166;
-  --frame-gold-mid: #d6932b;
-  --frame-gold-dark: #7a4b12;
-  --outline-black: #060913;
+  /* Crisp Pixel Gold & Hard Ink Borders */
+  --frame-gold: #ffd43b;
+  --frame-gold-mid: #d98c1f;
+  --frame-gold-dark: #7a4508;
+  --outline-black: #05070f;
 
   /* Vibrant Game Accents */
   --emerald: #2fb344;
@@ -41,12 +41,13 @@
   --rarity-epic: #c084fc;
   --rarity-legendary: #facc15;
 
-  /* Typography — Sleek Esports Headers + Razor-Sharp UI */
+  /* Pixel Typography — Authentic Retro Headers + Sharp Readable UI */
   --text-light: #f8fafc;
-  --text-soft: #d5e0ff;
-  --text-muted: #93a3cc;
-  --font-display: 'Chakra Petch', 'Outfit', system-ui, sans-serif;
-  --font-ui: 'Outfit', system-ui, -apple-system, sans-serif;
+  --text-soft: #dce6ff;
+  --text-muted: #98a9d6;
+  --font-display: 'Press Start 2P', 'Silkscreen', monospace;
+  --font-pixel: 'Silkscreen', 'Press Start 2P', monospace;
+  --font-ui: 'Chakra Petch', 'Silkscreen', system-ui, sans-serif;
 }
 
 * {
@@ -84,8 +85,9 @@ html, body {
   background: var(--panel-dark);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 209, 102, 0.45);
-  border-radius: 999px;
+  background: var(--frame-gold-mid);
+  border: 2px solid var(--outline-black);
+  border-radius: 0;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--frame-gold);

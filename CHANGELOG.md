@@ -2,6 +2,17 @@
 
 Todos los cambios relevantes de **HalfBall** se documentan siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [3.1.0] - 2026-12-04
+
+### Added
+- **Acelerador WebRTC P2P UDP (`src/services/webrtcBridge.js`, `src/services/multiplayer.js`)**: canales DataChannel desordenados (`ordered: false, maxRetransmits: 0`) negociados automáticamente sobre Colyseus y Supabase Realtime para sincronizar inputs y snapshots a 60Hz sin bloqueo de cabeza de línea.
+- **Modo Dedicado 2 Jugadores (Misma Laptop) (`src/ui/twoPlayerModal.js`, `src/ui/hubScreen.js`)**: duelo local con teclado dividido (`WASD` + `Espacio/F` vs `↑↓←→` + `Enter/K`), selector individual de poderes para J1/J2, presets `1v1`, `Co-Op vs IA`, `3v3`, `5v5` y doble barra de poder simultánea en el HUD (`src/ui/hud.js`).
+
+### Changed
+- **Rediseño Pixel-Art Nítido y Sin Lag GPU**: tipografía arcade `Press Start 2P` + `Silkscreen` + `Chakra Petch` legible en Inicio, Hub y Modales; eliminación de `backdrop-filter: blur` para evitar caídas de FPS en laptops.
+- **Rework Completo de los 6 Poderes (`src/engine/simulation.js`)**: robo al contacto en `lightning_dash`, apuntado direccional + penetración y desvío ante arquero en `fire_shot`, lunge frontal en `frost_tackle`, robo magnético + tracción sin órbita en `ball_magnet`, recuperación de balón hacia el lanzador en `shockwave` y explosión dorada al impacto en tierra en `meteor_strike`.
+- **Sincronización P2P/LAN Cero-Saltos**: ordenamiento estricto por secuencia `seq` de snapshots `v:2`, bit de aturdimiento `512`, predicción local con deadzone de reconciliación y ping RTT real sin sesgo de relojes.
+
 ## [3.0.0] - 2026-12-03
 
 ### Added

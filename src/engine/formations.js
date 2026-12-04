@@ -78,7 +78,7 @@ export function buildMatchRoster(config, profile = null, mpState = null, storyPh
   let idx = 0;
   const controls = config.controls || cloneDefaultControls();
   const p1Outfit = profile?.outfit || getDefaultOutfit();
-  const p1Power = profile?.equippedPowerId || 'lightning_dash';
+  const p1Power = config.p1PowerId || profile?.equippedPowerId || 'lightning_dash';
   const p1Name = (profile?.username || 'P1').slice(0, 10);
 
   if (storyPhase) {
@@ -195,13 +195,15 @@ export function buildMatchRoster(config, profile = null, mpState = null, storyPh
     if (config.p2Mode === 'LEFT' || config.p2Mode === 'RIGHT') {
       if (config.p2Mode === 'RIGHT') rightHumans++;
       else leftHumans++;
+      const p2Power = config.p2PowerId || 'lightning_dash';
+      const p2Name = (config.p2Label || 'JUG 2').slice(0, 9);
       roster.push(new Player(idx++, config.p2Mode, controls[1], false, {
         isGoalkeeper: false,
         role: 'FWD',
-        label: 'P2',
+        label: p2Name,
         onlineSlot: 1,
         outfit: makeTeamBotOutfit(config.p2Mode === 'LEFT' ? config.team1ColorIndex : config.team2ColorIndex),
-        powerId: 'lightning_dash'
+        powerId: p2Power
       }));
     }
   }

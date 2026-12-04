@@ -48,6 +48,8 @@ export class Player {
     this.powerEnergy = 100;
     this.powerActiveTimer = 0;
     this.fireShotReady = false;
+    this.fireShotTimer = 0;
+    this.lightningStealCd = 0;
     this.magnetTimer = 0;
     this.frozenTimer = 0;
     this.speedBoostTimer = 0;
@@ -92,6 +94,8 @@ export class Player {
     this.predVy = 0;
     this.powerActiveTimer = 0;
     this.fireShotReady = false;
+    this.fireShotTimer = 0;
+    this.lightningStealCd = 0;
     this.magnetTimer = 0;
     this.frozenTimer = 0;
     this.speedBoostTimer = 0;
@@ -121,6 +125,7 @@ export class Ball {
     this.spinAngle = 0;
     this.fireTimer = 0;
     this.meteorTimer = 0;
+    this.meteorExploded = false;
   }
 
   resetToCenter(centerX, centerY) {
@@ -139,5 +144,6 @@ export class Ball {
     this.lastTouchPlayerName = '';
     this.fireTimer = 0;
     this.meteorTimer = 0;
+    this.meteorExploded = false;
   }
 }

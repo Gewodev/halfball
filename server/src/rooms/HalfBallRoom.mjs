@@ -17,6 +17,8 @@ export class HalfBallRoom extends Room {
     this.maxClients = Math.min(MAX_ROOM_SLOTS, Math.max(2, Number(options.maxPlayers) || MAX_ROOM_SLOTS));
     this.roomStatus = 'lobby';
     this.hostClientId = null;
+    this.hostClient = null;
+    this.lastSnapSeq = 0;
     this.players = {}; // { [slot]: { sessionId, uid, name, team, outfit, powerId } }
     this.sessionToSlot = new Map();
     this.roomConfig = {
@@ -77,6 +79,7 @@ export class HalfBallRoom extends Room {
     this.onMessage('start_match', (client) => {
       if (client.sessionId !== this.hostClientId) return;
       this.roomStatus = 'playing';
+      this.lastSnapSeq = 0;
       this.syncMetadata();
       this.broadcastRoomState();
       this.broadcast('match_started', { config: this.roomConfig, players: this.players });
@@ -91,22 +94,44 @@ export class HalfBallRoom extends Room {
 
     this.onMessage('input', (client, payload) => {
       const slot = this.sessionToSlot.get(client.sessionId);
-      if (slot === undefined || !this.hostClientId) return;
-      const hostClient = this.clients.find(c => c.sessionId === this.hostClientId);
-      if (hostClient) {
-        hostClient.send('remote_input', {
-          slot,
-          x: Number(payload?.x) || 0,
-          y: Number(payload?.y) || 0,
-          action: payload?.action || null,
-          actionSeq: Number(payload?.actionSeq) || 0
-        });
-      }
+      if (slot === undefined || !this.hostClientId || !this.hostClient) return;
+      this.hostClient.send('remote_input', {
+        slot,
+        x: Number(payload?.x) || 0,
+        y: Number(payload?.y) || 0,
+        action: payload?.action || null,
+        actionSeq: Number(payload?.actionSeq) || 0
+      });
     });
 
     this.onMessage('snapshot', (client, snap) => {
       if (client.sessionId !== this.hostClientId || !snap) return;
+      if (Number.isFinite(snap.seq) && snap.seq <= this.lastSnapSeq) return;
+      if (Number.isFinite(snap.seq)) this.lastSnapSeq = snap.seq;
       this.broadcast('snapshot', snap, { except: client });
+    });
+
+    this.onMessage('rtc_signal', (client, payload) => {
+      if (!payload?.toUid || !payload?.signal) return;
+      const senderSlot = this.sessionToSlot.get(client.sessionId);
+      const fromUid = senderSlot !== undefined ? this.players[String(senderSlot)]?.uid : null;
+      if (!fromUid) return;
+
+      let targetClient = null;
+      if (payload.toUid === 'HOST') {
+        targetClient = this.hostClient;
+      } else {
+        for (const c of this.clients) {
+          const s = this.sessionToSlot.get(c.sessionId);
+          if (s !== undefined && this.players[String(s)]?.uid === payload.toUid) {
+            targetClient = c;
+            break;
+          }
+        }
+      }
+      if (targetClient && targetClient.sessionId !== client.sessionId) {
+        targetClient.send('rtc_signal', { fromUid, signal: payload.signal });
+      }
     });
   }
 
@@ -124,7 +149,10 @@ export class HalfBallRoom extends Room {
     }
     if (slot < 0) throw new Error(`Sala llena (${this.maxClients}/${this.maxClients}).`);
 
-    if (!this.hostClientId) this.hostClientId = client.sessionId;
+    if (!this.hostClientId) {
+      this.hostClientId = client.sessionId;
+      this.hostClient = client;
+    }
 
     const leftCount = Object.values(this.players).filter(p => p.team === 'LEFT').length;
     const rightCount = Object.values(this.players).filter(p => p.team === 'RIGHT').length;
@@ -155,11 +183,13 @@ export class HalfBallRoom extends Room {
     if (client.sessionId === this.hostClientId) {
       const remaining = this.clients.filter(c => c.sessionId !== client.sessionId);
       if (remaining.length > 0) {
-        this.hostClientId = remaining[0].sessionId;
+        this.hostClient = remaining[0];
+        this.hostClientId = this.hostClient.sessionId;
         const newHostSlot = this.sessionToSlot.get(this.hostClientId);
-        remaining[0].send('promoted_host', { slot: newHostSlot });
+        this.hostClient.send('promoted_host', { slot: newHostSlot });
       } else {
         this.hostClientId = null;
+        this.hostClient = null;
       }
     }
 

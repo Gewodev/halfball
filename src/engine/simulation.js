@@ -77,6 +77,7 @@ export class GameEngine {
     this.keysDown = new Set();
     this.gamepadInput = { active: false, x: 0, y: 0 };
     this._snapCounter = 0;
+    this._lastSnapSeq = 0;
     this._lastAppliedCinemaSeq = 0;
     initAmbientParticles(this.state, this.pitch);
   }
@@ -132,6 +133,7 @@ export class GameEngine {
     this.state.matchStats = { shotsL: 0, shotsR: 0, powersL: 0, powersR: 0, stealsL: 0, stealsR: 0, scorers: {} };
     this.state.mvpName = '';
     this._snapCounter = 0;
+    this._lastSnapSeq = 0;
     this._lastAppliedCinemaSeq = 0;
 
     this.state.players = buildMatchRoster(this.config, profile, mpState, storyPhase);
@@ -217,6 +219,10 @@ export class GameEngine {
     player.kickChargeTime = 0;
 
     if (this.state.screen !== 'PLAYING') return;
+    if (player.fireShotReady) {
+      this.triggerAction(player, 'kick');
+      return;
+    }
     const ball = this.state.ball;
     if (!ball || ball.owner !== player) {
       this.triggerAction(player, 'kick');
@@ -284,9 +290,10 @@ export class GameEngine {
       if (powerDef.id === 'lightning_dash') {
         player.speedBoostTimer = 2.6;
         player.dashTimer = 0.28;
+        player.lightningStealCd = 0;
         const len = Math.hypot(player.facingX, player.facingY) || 1;
-        player.vx = (player.facingX / len) * (PHYSICS.dashSpeed * 1.15);
-        player.vy = (player.facingY / len) * (PHYSICS.dashSpeed * 1.15);
+        player.vx = (player.facingX / len) * (PHYSICS.dashSpeed * 1.18);
+        player.vy = (player.facingY / len) * (PHYSICS.dashSpeed * 1.18);
         spawnShockwaveRing(this.state, this.config, player.x, player.y, '#38bdf8', 95);
         const inAttackHalf = player.team === 'LEFT' ? player.x >= this.pitch.centerX : player.x <= this.pitch.centerX;
         if (ball.owner === player && inAttackHalf) {
@@ -305,7 +312,8 @@ export class GameEngine {
         }
       } else if (powerDef.id === 'fire_shot') {
         player.fireShotReady = true;
-        spawnShockwaveRing(this.state, this.config, player.x, player.y, '#fb923c', 90);
+        player.fireShotTimer = 8.0;
+        spawnShockwaveRing(this.state, this.config, player.x, player.y, '#fb923c', 95);
         if (ball.owner === player) {
           this.fireSpecialShot(player, 1.68, 120, 'fire');
         } else {
@@ -323,19 +331,32 @@ export class GameEngine {
           });
         }
       } else if (powerDef.id === 'frost_tackle') {
-        spawnShockwaveRing(this.state, this.config, player.x, player.y, '#67e8f9', 175);
+        const fLen = Math.hypot(player.facingX, player.facingY) || 1;
+        player.vx = (player.facingX / fLen) * (PHYSICS.dashSpeed * 0.92);
+        player.vy = (player.facingY / fLen) * (PHYSICS.dashSpeed * 0.92);
+        player.dashTimer = 0.22;
+        spawnShockwaveRing(this.state, this.config, player.x, player.y, '#67e8f9', 185);
         let hitCount = 0;
         for (const opp of this.state.players) {
-          if (opp.team !== player.team && Math.hypot(opp.x - player.x, opp.y - player.y) <= 175) {
-            opp.frozenTimer = 2.4;
+          const dist = Math.hypot(opp.x - player.x, opp.y - player.y);
+          if (opp.team !== player.team && dist <= 185) {
+            opp.frozenTimer = 2.6;
             opp.vx *= 0.25;
             opp.vy *= 0.25;
             hitCount++;
             if (ball.owner === opp && ball.stealImmunity <= 0) {
-              ball.owner = player;
-              ball.lastTouchTeam = player.team;
-              ball.lastTouchPlayerName = player.label;
-              ball.stealImmunity = 0.4;
+              if (opp.isGoalkeeper) {
+                ball.owner = null;
+                opp.pickupCooldown = 0.3;
+                ball.stealImmunity = 0.2;
+                ball.vx = (player.x - opp.x) * 0.8;
+                ball.vy = (player.y - opp.y) * 0.8;
+              } else if (dist <= 118) {
+                ball.owner = player;
+                ball.lastTouchTeam = player.team;
+                ball.lastTouchPlayerName = player.label;
+                ball.stealImmunity = 0.4;
+              }
             }
           }
         }
@@ -353,8 +374,22 @@ export class GameEngine {
         });
       } else if (powerDef.id === 'ball_magnet') {
         player.magnetTimer = 2.8;
-        spawnShockwaveRing(this.state, this.config, player.x, player.y, '#c084fc', 150);
-        if (!ball.owner && Math.hypot(ball.x - player.x, ball.y - player.y) <= 220) {
+        spawnShockwaveRing(this.state, this.config, player.x, player.y, '#c084fc', 165);
+        if (ball.owner && ball.owner.team !== player.team && !ball.owner.isGoalkeeper && ball.stealImmunity <= 0) {
+          const prevOwner = ball.owner;
+          const bDist = Math.hypot(ball.x - player.x, ball.y - player.y);
+          if (bDist <= 135 && bDist > 0) {
+            ball.owner = null;
+            prevOwner.pickupCooldown = 0.35;
+            ball.stealImmunity = 0.18;
+            ball.vx = ((player.x - ball.x) / bDist) * 260;
+            ball.vy = ((player.y - ball.y) / bDist) * 260;
+            if (player.team === 'LEFT') this.state.matchStats.stealsL++;
+            else this.state.matchStats.stealsR++;
+            spawnBurstParticles(this.state, this.config, ball.x, ball.y, '#c084fc', 12, 140);
+          }
+        }
+        if (!ball.owner && Math.hypot(ball.x - player.x, ball.y - player.y) <= 240) {
           triggerCinema(this.state, this.pitch, {
             kind: 'power_magnet',
             focusX: (player.x + ball.x) * 0.5,
@@ -370,21 +405,40 @@ export class GameEngine {
         }
       } else if (powerDef.id === 'shockwave') {
         this.state.screenShake = Math.max(this.state.screenShake, 0.25);
-        spawnShockwaveRing(this.state, this.config, player.x, player.y, '#4ade80', 170);
+        spawnShockwaveRing(this.state, this.config, player.x, player.y, '#4ade80', 190);
+        let stoleFromCarrier = false;
         for (const opp of this.state.players) {
           if (opp.team === player.team) continue;
           const dx = opp.x - player.x;
           const dy = opp.y - player.y;
           const dist = Math.hypot(dx, dy);
-          if (dist <= 170 && dist > 0) {
-            opp.vx = (dx / dist) * 320;
-            opp.vy = (dy / dist) * 320;
-            opp.stunTimer = 0.65;
+          if (dist <= 190 && dist > 0) {
+            opp.vx = (dx / dist) * 350;
+            opp.vy = (dy / dist) * 350;
+            opp.stunTimer = 0.75;
             if (ball.owner === opp) {
               ball.owner = null;
-              ball.vx = (dx / dist) * 260;
-              ball.vy = (dy / dist) * 260;
+              opp.pickupCooldown = 0.4;
+              ball.stealImmunity = 0.12;
+              ball.vx = (-dx / dist) * 110;
+              ball.vy = (-dy / dist) * 110;
+              stoleFromCarrier = true;
+              if (player.team === 'LEFT') this.state.matchStats.stealsL++;
+              else this.state.matchStats.stealsR++;
             }
+          }
+        }
+        if (!ball.owner && !stoleFromCarrier) {
+          const bDist = Math.hypot(ball.x - player.x, ball.y - player.y);
+          if (bDist <= 175 && bDist > 0) {
+            const enemyDir = player.team === 'LEFT' ? 1 : -1;
+            const kx = ((ball.x - player.x) / bDist) * 0.65 + enemyDir * 0.35;
+            const ky = (ball.y - player.y) / bDist * 0.65;
+            const kLen = Math.hypot(kx, ky) || 1;
+            ball.vx = (kx / kLen) * (PHYSICS.kickPower * 0.75);
+            ball.vy = (ky / kLen) * (PHYSICS.kickPower * 0.75);
+            ball.lastTouchTeam = player.team;
+            ball.lastTouchPlayerName = player.label;
           }
         }
         triggerCinema(this.state, this.pitch, {
@@ -404,9 +458,10 @@ export class GameEngine {
         spawnShockwaveRing(this.state, this.config, player.x, player.y, '#facc15', 140);
         const distToBall = Math.hypot(ball.x - player.x, ball.y - player.y);
         if (ball.owner === player || (!ball.owner && distToBall < 95)) {
-          this.fireSpecialShot(player, 1.85, 210, 'meteor');
+          this.fireSpecialShot(player, 1.88, 225, 'meteor');
         } else {
           player.fireShotReady = true;
+          player.fireShotTimer = 8.0;
           triggerCinema(this.state, this.pitch, {
             kind: 'power_meteor',
             focusX: player.x,
@@ -582,15 +637,35 @@ export class GameEngine {
   fireSpecialShot(player, powerMult, vzBoost, kind) {
     const ball = this.state.ball;
     const enemyGoalX = player.team === 'LEFT' ? this.pitch.right : this.pitch.left;
-    const dx = enemyGoalX - player.x;
-    const dy = this.pitch.centerY - player.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    const nx = dx / dist;
-    const ny = dy / dist;
+    const forwardDir = player.team === 'LEFT' ? 1 : -1;
+    const enemyGk = this.state.players.find(pl => pl.team !== player.team && pl.isGoalkeeper);
+    const cornerOffsetY = enemyGk
+      ? (enemyGk.y >= this.pitch.centerY ? -1 : 1) * this.pitch.goalHeight * 0.3
+      : (Math.random() < 0.5 ? -1 : 1) * this.pitch.goalHeight * 0.28;
+
+    const goalDx = enemyGoalX - player.x;
+    const goalDy = (this.pitch.centerY + cornerOffsetY) - player.y;
+    const goalLen = Math.hypot(goalDx, goalDy) || 1;
+    const gnx = goalDx / goalLen;
+    const gny = goalDy / goalLen;
+
+    const fLen = Math.hypot(player.facingX, player.facingY) || 1;
+    const fnx = player.facingX / fLen;
+    const fny = player.facingY / fLen;
+    let nx = gnx;
+    let ny = gny;
+    if (fnx * forwardDir > 0.15) {
+      const bx = fnx * 0.55 + gnx * 0.45;
+      const by = fny * 0.55 + gny * 0.45;
+      const bLen = Math.hypot(bx, by) || 1;
+      nx = bx / bLen;
+      ny = by / bLen;
+    }
 
     player.facingX = nx;
     player.facingY = ny;
     player.fireShotReady = false;
+    player.fireShotTimer = 0;
     ball.owner = null;
     player.pickupCooldown = 0.32;
     ball.x = player.x + nx * (PHYSICS.playerRadius + PHYSICS.ballRadius + 6);
@@ -601,6 +676,7 @@ export class GameEngine {
     ball.lastTouchTeam = player.team;
     ball.lastTouchPlayerName = player.label;
     ball.stealImmunity = 0.28;
+    ball.meteorExploded = false;
     if (player.team === 'LEFT') this.state.matchStats.shotsL++;
     else this.state.matchStats.shotsR++;
     if (kind === 'meteor') ball.meteorTimer = 1.65;
@@ -722,6 +798,7 @@ export class GameEngine {
     const won = localTeam === 'RIGHT' ? right > left : left > right;
     this.callbacks.onMatchEnd?.({
       modeKind: this.state.modeKind,
+      p2Mode: this.config.p2Mode,
       storyPhase: this.storyPhase,
       scores: { ...this.state.scores },
       won,
@@ -738,7 +815,9 @@ export class GameEngine {
     this.state.netRipple.RIGHT = Math.max(0, this.state.netRipple.RIGHT - dt * 1.4);
     this.state.crowdExcitement = Math.max(0.15, this.state.crowdExcitement - dt * 0.25);
 
-    updateParticles(this.state, this.pitch, dt);
+    if (typeof document === 'undefined' || !document.hidden) {
+      updateParticles(this.state, this.pitch, dt);
+    }
 
     if (this.state.screen === 'GOAL') {
       this.state.players.forEach(p => {
@@ -799,6 +878,11 @@ export class GameEngine {
       if (p.magnetTimer > 0) p.magnetTimer = Math.max(0, p.magnetTimer - dt);
       if (p.frozenTimer > 0) p.frozenTimer = Math.max(0, p.frozenTimer - dt);
       if (p.speedBoostTimer > 0) p.speedBoostTimer = Math.max(0, p.speedBoostTimer - dt);
+      if (p.lightningStealCd > 0) p.lightningStealCd = Math.max(0, p.lightningStealCd - dt);
+      if (p.fireShotTimer > 0) {
+        p.fireShotTimer = Math.max(0, p.fireShotTimer - dt);
+        if (p.fireShotTimer <= 0) p.fireShotReady = false;
+      }
 
       if (p.kickCharging) {
         if (ball.owner !== p || p.stunTimer > 0 || p.recoveryTimer > 0) {
@@ -816,13 +900,29 @@ export class GameEngine {
         p.powerEnergy = Math.min(100, p.powerEnergy + dt * 11);
       }
 
+      if (p.speedBoostTimer > 0 && p.lightningStealCd <= 0 && ball.owner && ball.owner.team !== p.team && !ball.owner.isGoalkeeper && ball.stealImmunity <= 0 && p.pickupCooldown <= 0) {
+        const victim = ball.owner;
+        const distBall = Math.hypot(ball.x - p.x, ball.y - p.y);
+        const distVictim = Math.hypot(victim.x - p.x, victim.y - p.y);
+        if (distBall <= PHYSICS.dribbleStealRadius + 8 || distVictim <= PHYSICS.dribbleStealRadius + 8) {
+          this.performDribbleRegateSteal(p, victim);
+          p.lightningStealCd = 0.32;
+        }
+      }
+
       if (p.magnetTimer > 0 && !ball.owner) {
         const mdx = p.x - ball.x;
         const mdy = p.y - ball.y;
         const mDist = Math.hypot(mdx, mdy);
-        if (mDist > 8 && mDist < 260) {
-          ball.vx += (mdx / mDist) * 780 * dt;
-          ball.vy += (mdy / mDist) * 780 * dt;
+        if (mDist > 4 && mDist < 310) {
+          const rx = mdx / mDist;
+          const ry = mdy / mDist;
+          // Radial pull + tangential damping so the ball snaps smoothly onto feet instead of orbiting
+          const radialVel = ball.vx * rx + ball.vy * ry;
+          const tangVx = ball.vx - radialVel * rx;
+          const tangVy = ball.vy - radialVel * ry;
+          ball.vx = (radialVel * rx + rx * 880 * dt) + tangVx * Math.exp(-5.5 * dt);
+          ball.vy = (radialVel * ry + ry * 880 * dt) + tangVy * Math.exp(-5.5 * dt);
         }
       }
 
@@ -989,6 +1089,23 @@ export class GameEngine {
         ball.vz -= 480 * dt;
         if (ball.z <= 0) {
           ball.z = 0;
+          if (ball.meteorTimer > 0 && !ball.meteorExploded) {
+            ball.meteorExploded = true;
+            this.state.screenShake = Math.max(this.state.screenShake, 0.3);
+            spawnShockwaveRing(this.state, this.config, ball.x, ball.y, '#facc15', 145);
+            spawnBurstParticles(this.state, this.config, ball.x, ball.y, '#facc15', 22, 220);
+            for (const opp of this.state.players) {
+              if (opp.team === ball.lastTouchTeam || opp.isGoalkeeper) continue;
+              const odx = opp.x - ball.x;
+              const ody = opp.y - ball.y;
+              const oDist = Math.hypot(odx, ody);
+              if (oDist <= 135 && oDist > 0) {
+                opp.vx = (odx / oDist) * 280;
+                opp.vy = (ody / oDist) * 280;
+                opp.stunTimer = 0.45;
+              }
+            }
+          }
           ball.vz = Math.abs(ball.vz) > 45 ? -ball.vz * 0.45 : 0;
         }
       }
@@ -1013,7 +1130,31 @@ export class GameEngine {
           : (PHYSICS.playerRadius + PHYSICS.ballRadius + 3);
 
         if (dist <= pickupRadius && ball.z < 22) {
-          if (ball.meteorTimer > 0 && p.team !== ball.lastTouchTeam && !p.isGoalkeeper) continue;
+          if ((ball.fireTimer > 0 || ball.meteorTimer > 0) && p.team !== ball.lastTouchTeam) {
+            if (!p.isGoalkeeper) {
+              const kdx = p.x - ball.x;
+              const kdy = p.y - ball.y;
+              const kLen = Math.hypot(kdx, kdy) || 1;
+              p.stunTimer = 0.35;
+              p.pickupCooldown = 0.4;
+              p.vx += (kdx / kLen) * 180;
+              p.vy += (kdy / kLen) * 180;
+              spawnBurstParticles(this.state, this.config, p.x, p.y, ball.meteorTimer > 0 ? '#facc15' : '#fb923c', 10, 140);
+              continue;
+            }
+            if (ball.fireTimer > 0 && bSpeed > 420) {
+              p.gkSaveAnim = 0.45;
+              p.pickupCooldown = 0.25;
+              ball.fireTimer = 0;
+              ball.vx = (p.team === 'LEFT' ? 1 : -1) * 260;
+              ball.vy = (p.y >= this.pitch.centerY ? -1 : 1) * 240;
+              ball.vz = 110;
+              ball.stealImmunity = 0.25;
+              spawnBurstParticles(this.state, this.config, p.x, p.y, '#fb923c', 14, 165);
+              sound.gkSave();
+              break;
+            }
+          }
           if (p.slideTimer > 0) {
             const dirLen = Math.hypot(p.facingX, p.facingY) || 1;
             ball.vx = (p.facingX / dirLen) * (PHYSICS.kickPower * 0.72);
@@ -1232,6 +1373,7 @@ export class GameEngine {
 
     const snap = {
       v: 2,
+      seq: this._snapCounter,
       t: serverNow,
       s: this.state.screen,
       pid: this.pitch.id || 'NORMAL',
@@ -1254,6 +1396,7 @@ export class GameEngine {
         if (p.magnetTimer > 0) flags |= 64;
         if (p.frozenTimer > 0) flags |= 128;
         if (p.speedBoostTimer > 0) flags |= 256;
+        if (p.stunTimer > 0 || p.recoveryTimer > 0) flags |= 512;
         return [
           r2(p.x), r2(p.y),
           r1(p.vx), r1(p.vy),
@@ -1306,11 +1449,19 @@ export class GameEngine {
     if (!snap) return;
 
     if (snap.v === 2 && Array.isArray(snap.p)) {
+      const prevScreen = this.state.screen;
+      const nextScreen = snap.s || this.state.screen;
+      if (Number.isFinite(snap.seq)) {
+        if (prevScreen === 'GAMEOVER' && nextScreen === 'PLAYING') {
+          this._lastSnapSeq = 0;
+        }
+        if (snap.seq <= this._lastSnapSeq && prevScreen === nextScreen) return;
+        this._lastSnapSeq = snap.seq;
+      }
+
       const preset = PITCH_PRESETS[snap.pid] || PITCH_PRESETS.NORMAL;
       this.applyPitchPreset(preset);
 
-      const prevScreen = this.state.screen;
-      const nextScreen = snap.s || this.state.screen;
       this.state.timeRemaining = Number(snap.tr) || 0;
       if (Array.isArray(snap.sc)) {
         this.state.scores = { LEFT: Number(snap.sc[0]) || 0, RIGHT: Number(snap.sc[1]) || 0 };
@@ -1387,6 +1538,7 @@ export class GameEngine {
         p.magnetTimer = (f & 64) ? 1 : 0;
         p.frozenTimer = (f & 128) ? 1 : 0;
         p.speedBoostTimer = (f & 256) ? 1 : 0;
+        p.stunTimer = (f & 512) ? 0.14 : 0;
         p.powerEnergy = Number.isFinite(pwr) ? pwr : p.powerEnergy;
         p.runCycle = Number.isFinite(rc) ? rc : p.runCycle;
         p.kickChargeTime = Number.isFinite(kc) ? kc : 0;
@@ -1570,12 +1722,14 @@ export class GameEngine {
       const isLocalClientPlayer = isPlaying && !p.isBot && mpState?.active && p.onlineSlot === mpState.localSlot && c0;
 
       if (isPlaying && Number.isFinite(p.netX) && Number.isFinite(p.netY)) {
-        p.netX = Math.max(this.pitch.left - 12, Math.min(this.pitch.right + 12, p.netX + (p.vx || 0) * dt * 0.88));
-        p.netY = Math.max(this.pitch.top - 12, Math.min(this.pitch.bottom + 12, p.netY + (p.vy || 0) * dt * 0.88));
+        const stepX = (p.vx || 0) * dt * 0.75;
+        const stepY = (p.vy || 0) * dt * 0.75;
+        p.netX = Math.max(this.pitch.left - 12, Math.min(this.pitch.right + 12, p.netX + stepX));
+        p.netY = Math.max(this.pitch.top - 12, Math.min(this.pitch.bottom + 12, p.netY + stepY));
       }
 
       if (isLocalClientPlayer && p.stunTimer <= 0 && p.recoveryTimer <= 0 && p.slideTimer <= 0) {
-        // Real client-side movement prediction + soft reconciliation (0ms feel on LAN/Online)
+        // Latency-aware client-side movement prediction + deadzone reconciliation (0ms jitter-free feel)
         let lx = 0;
         let ly = 0;
         if (this.keysDown.has(c0.left) || this.keysDown.has('ArrowLeft')) lx -= 1;
@@ -1589,7 +1743,8 @@ export class GameEngine {
         lx = Math.max(-1, Math.min(1, lx));
         ly = Math.max(-1, Math.min(1, ly));
 
-        if (lx !== 0 || ly !== 0) {
+        const movingInput = lx !== 0 || ly !== 0;
+        if (movingInput) {
           const lLen = Math.hypot(lx, ly) || 1;
           lx /= lLen;
           ly /= lLen;
@@ -1616,16 +1771,19 @@ export class GameEngine {
         p.y += p.predVy * dt;
 
         if (Number.isFinite(p.netX) && Number.isFinite(p.netY)) {
-          const err = Math.hypot(p.netX - p.x, p.netY - p.y);
-          if (err > 135) {
+          const leadSec = Math.min(0.1, (mpState?.latencyMs || 8) / 1000);
+          const authX = p.netX + (p.vx || 0) * leadSec * 0.45;
+          const authY = p.netY + (p.vy || 0) * leadSec * 0.45;
+          const err = Math.hypot(authX - p.x, authY - p.y);
+          if (err > 125) {
             p.x = p.netX;
             p.y = p.netY;
             p.predVx = p.vx || 0;
             p.predVy = p.vy || 0;
-          } else {
-            const rec = (lx !== 0 || ly !== 0) ? Math.min(1, rawDt * 9) : Math.min(1, rawDt * 18);
-            p.x += (p.netX - p.x) * rec;
-            p.y += (p.netY - p.y) * rec;
+          } else if (!movingInput || err >= 10) {
+            const rec = movingInput ? Math.min(1, rawDt * 4.5) : Math.min(1, rawDt * 15);
+            p.x += (authX - p.x) * rec;
+            p.y += (authY - p.y) * rec;
           }
         }
         this.constrainPlayerToPitch(p);
@@ -1661,17 +1819,17 @@ export class GameEngine {
         ball.spinAngle += Math.hypot(owner.vx || 0, owner.vy || 0) * dt * 0.08;
       } else if (Number.isFinite(ball.netX) && Number.isFinite(ball.netY)) {
         if (isPlaying) {
-          ball.netX += (ball.vx || 0) * dt * 0.9;
-          ball.netY += (ball.vy || 0) * dt * 0.9;
+          ball.netX += (ball.vx || 0) * dt * 0.72;
+          ball.netY += (ball.vy || 0) * dt * 0.72;
           ball.spinAngle += Math.hypot(ball.vx || 0, ball.vy || 0) * dt * 0.08;
         }
         const bDist = Math.hypot(ball.netX - ball.x, ball.netY - ball.y);
-        if (bDist > 160) {
+        if (bDist > 150) {
           ball.x = ball.netX;
           ball.y = ball.netY;
         } else {
-          ball.x += (ball.netX - ball.x) * Math.min(1, rawDt * 26);
-          ball.y += (ball.netY - ball.y) * Math.min(1, rawDt * 26);
+          ball.x += (ball.netX - ball.x) * Math.min(1, rawDt * 24);
+          ball.y += (ball.netY - ball.y) * Math.min(1, rawDt * 24);
         }
       }
     }

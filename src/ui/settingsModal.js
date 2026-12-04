@@ -103,8 +103,9 @@ export function openSettingsModal(modalRoot, engineConfig, uiPrefs, { onSave, on
                   ${getConnectedGamepadName() || 'NINGÚN MANDO DETECTADO'}
                 </span>
               </div>
-              <div style="font-size:11px;color:var(--text-soft);line-height:1.55;">
-                <strong>Modo Rápido (1P / Online):</strong> Puedes moverte con <strong>WASD</strong> o <strong>Flechas ↑↓←→</strong> y patear al instante con <strong>ESPACIO</strong>.<br/>
+              <div style="font-size:11px;color:var(--text-soft);line-height:1.6;">
+                <strong>1 Jugador / Online:</strong> Muevete con <strong>WASD</strong> o <strong>Flechas ↑↓←→</strong> · Patear <strong>ESPACIO</strong> · Poder <strong>E</strong>.<br/>
+                <strong>2 Jugadores (Misma Laptop):</strong> J1 <strong>WASD + ESPACIO/F · SHIFT/G · Q/C · E/R</strong> · J2 <strong>↑↓←→ + ENTER/K · R-SHIFT/L · ./R-CTRL · M/P</strong>.<br/>
                 <strong>Mando:</strong> Stick / D-Pad Mover · <strong>A/✕</strong> Patear · <strong>B/○</strong> Dash · <strong>X/□</strong> Barrida · <strong>Y/RB</strong> Poder · <strong>Start</strong> Pausa
               </div>
             </div>

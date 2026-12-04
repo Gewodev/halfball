@@ -30,6 +30,7 @@ import {
   validateUsername
 } from '../src/services/db/localAdapter.js';
 import { mergeGuestProgress } from '../src/services/profileStore.js';
+import { WebRtcBridge } from '../src/services/webrtcBridge.js';
 import { parseInviteRoomCode } from '../src/ui/modalUtils.js';
 import { HalfBallRoom } from '../server/src/rooms/HalfBallRoom.mjs';
 import { createHalfBallServer } from '../server/src/index.mjs';
@@ -382,4 +383,154 @@ test('triggerCinema enforces cooldown, aims bystanders toward action, and scales
 
   const scaledDt = updateCinema(state, pitch, 0.04);
   assert.ok(scaledDt > 0 && scaledDt < 0.02, `Expected slow-mo scaled dt < 0.02, got ${scaledDt}`);
+});
+
+test('WebRtcBridge runs safely in Node and v2 seq ordering discards stale snapshots + syncs stun', () => {
+  const bridge = new WebRtcBridge();
+  assert.equal(bridge.supported, false);
+  assert.equal(bridge.sendToHost({ type: 'IN' }), false);
+  assert.doesNotThrow(() => bridge.closeAll());
+
+  const host = new GameEngine();
+  host.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: { p2Mode: 'OFF', team1Bots: 0, team2Bots: 1, withGoalkeeper: false }
+  });
+  host.state.scores.LEFT = 2;
+  host.state.players[1].stunTimer = 0.5;
+  const freshSnap = host.serializeSnapshot(1000, true);
+  assert.ok(freshSnap.seq >= 1);
+
+  const client = new GameEngine();
+  client.applySnapshot(freshSnap, null, 0);
+  assert.equal(client.state.scores.LEFT, 2);
+  assert.ok(client.state.players[1].stunTimer > 0, 'Stun bit 512 must sync to clients');
+
+  const staleSnap = { ...freshSnap, seq: freshSnap.seq - 1, sc: [99, 99] };
+  client.applySnapshot(staleSnap, null, 0);
+  assert.equal(client.state.scores.LEFT, 2, 'Out-of-order stale snapshot seq must be ignored');
+});
+
+test('reworked powers (lightning_dash, fire_shot, ball_magnet, shockwave, meteor_strike) work cleanly', () => {
+  // 1. lightning_dash contact steal while active
+  const eng1 = new GameEngine();
+  eng1.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: { p2Mode: 'RIGHT', team1Bots: 0, team2Bots: 0, withGoalkeeper: false, powersEnabled: true }
+  });
+  const [p1, p2] = eng1.state.players;
+  p1.powerId = 'lightning_dash';
+  p1.powerEnergy = 100;
+  p2.x = p1.x + 18;
+  p2.y = p1.y;
+  eng1.state.ball.owner = p2;
+  eng1.triggerAction(p1, 'power');
+  eng1.update(0.02, null);
+  assert.equal(eng1.state.ball.owner, p1, 'lightning_dash should steal ball on contact with rival carrier');
+
+  // 2. fire_shot pierces rival outfielder instead of being caught cleanly
+  const eng2 = new GameEngine();
+  eng2.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: { p2Mode: 'RIGHT', team1Bots: 0, team2Bots: 0, withGoalkeeper: false, powersEnabled: true }
+  });
+  const [fp1, fp2] = eng2.state.players;
+  fp1.powerId = 'fire_shot';
+  fp1.powerEnergy = 100;
+  fp1.facingX = 1;
+  fp1.facingY = 0;
+  eng2.state.ball.owner = fp1;
+  eng2.triggerAction(fp1, 'power');
+  assert.ok(eng2.state.ball.fireTimer > 0);
+  fp2.x = eng2.state.ball.x + 12;
+  fp2.y = eng2.state.ball.y;
+  fp2.pickupCooldown = 0;
+  fp2.stunTimer = 0;
+  eng2.update(0.016, null);
+  assert.notEqual(eng2.state.ball.owner, fp2, 'fire_shot must knock rival outfielder aside rather than letting them catch it');
+
+  // 3. ball_magnet rips ball from nearby rival carrier
+  const eng3 = new GameEngine();
+  eng3.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: { p2Mode: 'RIGHT', team1Bots: 0, team2Bots: 0, withGoalkeeper: false, powersEnabled: true }
+  });
+  const [mp1, mp2] = eng3.state.players;
+  mp1.powerId = 'ball_magnet';
+  mp1.powerEnergy = 100;
+  mp2.x = mp1.x + 65;
+  mp2.y = mp1.y;
+  eng3.state.ball.x = mp2.x;
+  eng3.state.ball.y = mp2.y;
+  eng3.state.ball.owner = mp2;
+  eng3.triggerAction(mp1, 'power');
+  assert.equal(eng3.state.ball.owner, null, 'ball_magnet should rip ball loose from nearby rival');
+  assert.ok(eng3.state.ball.vx < 0, 'ripped ball must pull back toward caster');
+
+  // 4. shockwave pulls ball toward caster & stuns rival
+  const eng4 = new GameEngine();
+  eng4.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: { p2Mode: 'RIGHT', team1Bots: 0, team2Bots: 0, withGoalkeeper: false, powersEnabled: true }
+  });
+  const [sp1, sp2] = eng4.state.players;
+  sp1.powerId = 'shockwave';
+  sp1.powerEnergy = 100;
+  sp2.x = sp1.x + 70;
+  sp2.y = sp1.y;
+  eng4.state.ball.owner = sp2;
+  eng4.triggerAction(sp1, 'power');
+  assert.ok(sp2.stunTimer > 0);
+  assert.equal(eng4.state.ball.owner, null);
+  assert.ok(eng4.state.ball.vx < 0, 'shockwave must nudge carrier ball toward caster');
+
+  // 5. meteor_strike explodes upon landing on turf
+  const eng5 = new GameEngine();
+  eng5.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: { p2Mode: 'RIGHT', team1Bots: 0, team2Bots: 0, withGoalkeeper: false, powersEnabled: true }
+  });
+  const [mtp1] = eng5.state.players;
+  mtp1.powerId = 'meteor_strike';
+  mtp1.powerEnergy = 100;
+  eng5.state.ball.owner = mtp1;
+  eng5.triggerAction(mtp1, 'power');
+  assert.equal(eng5.state.ball.meteorExploded, false);
+  eng5.state.ball.z = 2;
+  eng5.state.ball.vz = -200;
+  eng5.update(0.05, null);
+  eng5.update(0.05, null);
+  assert.equal(eng5.state.ball.meteorExploded, true, 'meteor_strike must detonate upon ground impact');
+});
+
+test('2P Same-Laptop mode assigns independent powers, labels, and WASD vs Arrow movement', () => {
+  const engine = new GameEngine();
+  engine.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: {
+      p2Mode: 'RIGHT',
+      p1PowerId: 'fire_shot',
+      p2PowerId: 'frost_tackle',
+      p2Label: 'JUG 2',
+      team1Bots: 0,
+      team2Bots: 0,
+      withGoalkeeper: false
+    }
+  });
+
+  const p1 = engine.state.players[0];
+  const p2 = engine.state.players[1];
+  assert.equal(p1.powerId, 'fire_shot');
+  assert.equal(p2.powerId, 'frost_tackle');
+  assert.equal(p2.label, 'JUG 2');
+
+  const p1StartX = p1.x;
+  const p2StartY = p2.y;
+  engine.keysDown.add('KeyD');
+  engine.keysDown.add('ArrowUp');
+  engine.update(0.05, null);
+
+  assert.ok(p1.x > p1StartX && p1.vx > 0, 'P1 must move right cleanly with WASD (KeyD)');
+  assert.equal(p1.vy, 0, 'ArrowUp must NOT hijack P1 in 2P Same-Laptop mode');
+  assert.ok(p2.y < p2StartY && p2.vy < 0, 'P2 must move up cleanly with ArrowUp');
 });

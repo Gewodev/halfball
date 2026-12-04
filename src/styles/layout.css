@@ -108,17 +108,19 @@
   background: var(--parchment);
   color: var(--ink-dark);
   border: 3px solid var(--outline-black);
+  border-radius: 2px;
   box-shadow: inset 0 -3px 0 var(--parchment-dark), 4px 4px 0 var(--outline-black);
   padding: 6px 12px;
+  font-family: var(--font-pixel);
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 0.8px;
 }
 
 .auth-title {
   font-family: var(--font-display);
-  font-size: clamp(32px, 5vw, 58px);
-  line-height: 1.15;
+  font-size: clamp(28px, 4.5vw, 52px);
+  line-height: 1.2;
   color: #ffffff;
   text-shadow:
     4px 4px 0 var(--frame-gold-dark),
@@ -131,10 +133,11 @@
 
 .auth-subtitle {
   font-size: 14px;
-  line-height: 1.6;
+  font-weight: 600;
+  line-height: 1.55;
   color: var(--text-soft);
   text-shadow: 2px 2px 0 var(--outline-black);
-  max-width: 520px;
+  max-width: 540px;
 }
 
 .auth-feature-pills {
@@ -248,9 +251,9 @@
   width: 42px;
   height: 42px;
   background: var(--panel-dark);
-  border: 2px solid var(--frame-gold);
-  border-radius: 10px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  border: 3px solid var(--outline-black);
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 2px var(--frame-gold), 3px 3px 0 var(--outline-black);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -338,9 +341,9 @@
   background:
     radial-gradient(circle at 50% 42%, rgba(255, 224, 102, 0.16), transparent 62%),
     linear-gradient(180deg, #16203d 0%, #1d2e4e 58%, #215732 58%, #184225 100%);
-  border: 2px solid rgba(255, 255, 255, 0.14);
-  border-radius: 12px;
-  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.45);
+  border: 3px solid var(--outline-black);
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 2px rgba(255, 212, 59, 0.35), 0 4px 0 var(--outline-black);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -362,7 +365,9 @@
 
 .hero-gear-chip {
   background: var(--panel-dark);
-  border: 2px solid var(--panel-slate-hi);
+  border: 2px solid var(--outline-black);
+  border-radius: 2px;
+  box-shadow: inset 0 1px 0 var(--panel-slate-hi), 2px 2px 0 var(--outline-black);
   padding: 6px 5px;
   text-align: center;
   display: flex;
@@ -371,30 +376,31 @@
 }
 
 .hero-gear-chip span {
+  font-family: var(--font-pixel);
   font-size: 9px;
   color: var(--text-muted);
 }
 
 .hero-gear-chip strong {
-  font-size: 10px;
+  font-size: 11px;
   color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* RIGHT COLUMN: 3 MODE CARDS (2 TOP + 1 HUGE STORY BOTTOM) */
+/* RIGHT COLUMN: MODE CARDS (3 TOP + 1 FULL-WIDTH STORY BOTTOM) */
 .hub-modes-col {
   display: grid;
-  grid-template-rows: minmax(210px, 1fr) minmax(240px, 1.15fr);
+  grid-template-rows: minmax(215px, 1fr) minmax(230px, 1.08fr);
   gap: 14px;
   min-height: 0;
 }
 
 .hub-modes-top {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
   min-height: 0;
 }
 
@@ -403,14 +409,14 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 18px 20px;
+  padding: 16px 18px;
   cursor: pointer;
   overflow: hidden;
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease, box-shadow 0.16s ease;
+  transition: transform 0.1s steps(2), filter 0.1s linear;
 }
 
 .mode-card:hover {
-  transform: translateY(-4px);
+  transform: translateY(-3px);
   filter: brightness(1.08);
 }
 
@@ -420,8 +426,14 @@
 
 .mode-card-local {
   background:
-    repeating-linear-gradient(90deg, rgba(255,255,255,0.03) 0 28px, transparent 28px 56px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.03) 0 24px, transparent 24px 48px),
     linear-gradient(135deg, #1b4d3e 0%, #246b3e 55%, #19382b 100%);
+}
+
+.mode-card-2p {
+  background:
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.03) 0 20px, transparent 20px 40px),
+    linear-gradient(125deg, #123b57 0%, #1d3263 50%, #591c2b 100%);
 }
 
 .mode-card-online {
@@ -549,6 +561,12 @@
 }
 
 /* RESPONSIVE ADJUSTMENTS */
+@media (max-width: 1120px) {
+  .hub-modes-top {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
 @media (max-width: 980px) {
   .auth-overlay {
     grid-template-columns: 1fr;

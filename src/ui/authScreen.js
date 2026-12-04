@@ -40,17 +40,17 @@ export function mountAuthScreen(container, { onAuthenticated }) {
         <div class="auth-hero">
           <div class="auth-crest-badge">
             ${icon('trophy', 15, '#8c5500')}
-            <span>HALFBALL · ARENA ONLINE</span>
+            <span>HALFBALL · FÚTBOL PIXEL ARENA</span>
           </div>
           <h1 class="auth-title">HALF<span>BALL</span></h1>
           <p class="auth-subtitle">
-            Domina la cancha con <strong>Cámara de Acción</strong> en <strong>Modo Historia</strong>, equipa poderes y botines,
-            o compite al instante en salas <strong>Online 10v10</strong> y <strong>LAN Ultra-Fluido</strong>.
+            Estilo arcade pixel-art a pantalla completa: conquista <strong>Modo Historia</strong> con poderes mejorados,
+            reta en <strong>2 Jugadores (Misma Laptop)</strong> o juega en tiempo real con <strong>P2P / LAN 60Hz</strong> y salas <strong>10v10</strong>.
           </p>
           <div class="auth-feature-pills">
             <span class="px-badge px-badge-gold">${icon('star', 13, '#ffe066')} 6 FASES HISTORIA</span>
-            <span class="px-badge px-badge-purple">${icon('bolt', 13, '#da77f2')} PODERES Y SOBRES</span>
-            <span class="px-badge px-badge-sky">${icon('globe', 13, '#66d9e8')} ONLINE 10v10 + LAN</span>
+            <span class="px-badge px-badge-sky">${icon('gamepad', 13, '#66d9e8')} 2P MISMA LAPTOP</span>
+            <span class="px-badge px-badge-purple">${icon('bolt', 13, '#da77f2')} 6 PODERES Y SOBRES</span>
             <span class="px-badge px-badge-green">${icon('shield', 13, '#69db7c')} ${statusPillLabel}</span>
           </div>
         </div>

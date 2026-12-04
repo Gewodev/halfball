@@ -17,6 +17,7 @@ import { openLockerModal } from './ui/lockerModal.js';
 import { openPowersModal } from './ui/powersModal.js';
 import { openStoryModal } from './ui/storyModal.js';
 import { openLocalModal } from './ui/localModal.js';
+import { openTwoPlayerModal } from './ui/twoPlayerModal.js';
 import { openOnlineModal } from './ui/onlineModal.js';
 import { openSettingsModal } from './ui/settingsModal.js';
 import { attachModalDismiss, parseInviteRoomCode } from './ui/modalUtils.js';
@@ -328,6 +329,16 @@ hubCtrl = mountHubScreen(hubContainer, {
     onClose: () => hubCtrl.refresh()
   }),
   onOpenLocal: () => openLocalModal(modalRoot, engine.config, {
+    onStartMatch: (cfg) => {
+      const cleanCfg = { ...cfg };
+      delete cleanCfg.p1PowerId;
+      delete cleanCfg.p2PowerId;
+      delete cleanCfg.p2Label;
+      startLocalMatch(cleanCfg);
+    },
+    onClose: () => hubCtrl.refresh()
+  }),
+  onOpenTwoPlayer: () => openTwoPlayerModal(modalRoot, engine.config, {
     onStartMatch: startLocalMatch,
     onClose: () => hubCtrl.refresh()
   }),
@@ -382,7 +393,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (!engine.keysDown.has(e.code) && engine.state.screen === 'PLAYING') {
+  const wasDown = engine.keysDown.has(e.code);
+  engine.keysDown.add(e.code);
+
+  if (!wasDown && engine.state.screen === 'PLAYING') {
     const singleHuman = multiplayer.active || engine.config.p2Mode === 'OFF';
     if (multiplayer.active && !multiplayer.isHost) {
       const c = engine.config.controls[0];
@@ -391,26 +405,30 @@ window.addEventListener('keydown', (e) => {
       if (e.code === c.dash || e.code === 'KeyK') act = 'dash';
       if (e.code === c.slide || e.code === 'KeyX') act = 'slide';
       if (e.code === c.power || e.code === 'KeyL') act = 'power';
-      if (act) multiplayer.sendInput(c, engine.keysDown, act, engine.gamepadInput);
-    } else {
-      for (const p of engine.state.players) {
-        if (p.isBot || !p.controls) continue;
-        if (multiplayer.active && p.onlineSlot !== multiplayer.localSlot) continue;
-        const allowExtra = singleHuman && (p.index === 0 || multiplayer.active);
-        if (e.code === p.controls.kick || (allowExtra && e.code === 'KeyJ')) {
-          engine.triggerAction(p, 'kick');
-        } else if (e.code === p.controls.dash || (allowExtra && e.code === 'KeyK')) {
-          engine.triggerAction(p, 'dash');
-        } else if (e.code === p.controls.slide || (allowExtra && e.code === 'KeyX')) {
-          engine.triggerAction(p, 'slide');
-        } else if (e.code === p.controls.power || (allowExtra && e.code === 'KeyL')) {
-          engine.triggerAction(p, 'power');
-        }
+      multiplayer.sendInput(c, engine.keysDown, act, engine.gamepadInput);
+      return;
+    }
+
+    for (const p of engine.state.players) {
+      if (p.isBot || !p.controls) continue;
+      if (multiplayer.active && p.onlineSlot !== multiplayer.localSlot) continue;
+      const isP1Single = singleHuman && (p.index === 0 || multiplayer.active);
+      const isP1TwoP = !singleHuman && p.index === 0;
+      const isP2TwoP = !singleHuman && p.index === 1;
+
+      if (e.code === p.controls.kick || (isP1Single && e.code === 'KeyJ') || (isP1TwoP && e.code === 'KeyF') || (isP2TwoP && (e.code === 'KeyK' || e.code === 'Numpad0'))) {
+        engine.triggerAction(p, 'kick');
+      } else if (e.code === p.controls.dash || (isP1Single && e.code === 'KeyK') || (isP1TwoP && e.code === 'KeyG') || (isP2TwoP && (e.code === 'KeyL' || e.code === 'Numpad1'))) {
+        engine.triggerAction(p, 'dash');
+      } else if (e.code === p.controls.slide || (isP1Single && e.code === 'KeyX') || (isP1TwoP && e.code === 'KeyC') || (isP2TwoP && (e.code === 'Period' || e.code === 'Numpad2'))) {
+        engine.triggerAction(p, 'slide');
+      } else if (e.code === p.controls.power || (isP1Single && e.code === 'KeyL') || (isP1TwoP && e.code === 'KeyR') || (isP2TwoP && (e.code === 'KeyP' || e.code === 'Numpad3'))) {
+        engine.triggerAction(p, 'power');
       }
     }
+    return;
   }
 
-  engine.keysDown.add(e.code);
   if (multiplayer.active && !multiplayer.isHost) {
     multiplayer.sendInput(engine.config.controls[0], engine.keysDown, null, engine.gamepadInput);
   }
@@ -464,6 +482,9 @@ function loop(ts) {
       }
     });
     if (multiplayer.active && !multiplayer.isHost) {
+      if (engine.state.screen === 'PLAYING') {
+        multiplayer.sendInputHeartbeat(engine.config.controls[0], engine.keysDown, engine.gamepadInput);
+      }
       engine.interpolate(dt, multiplayer);
     } else {
       engine.update(dt, multiplayer);

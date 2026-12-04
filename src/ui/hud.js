@@ -34,11 +34,11 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
       </div>
     </div>
 
-    <!-- BOTTOM EQUIPPED POWER BAR -->
+    <!-- BOTTOM EQUIPPED POWER BAR (P1 / ONLINE) -->
     <div id="hud-power-dock" class="px-panel hud-power-dock hidden">
       <span id="hud-power-icon"></span>
       <div>
-        <div style="font-size:10px;color:var(--frame-gold);margin-bottom:3px;">
+        <div style="font-family:var(--font-pixel);font-size:10px;color:var(--frame-gold);margin-bottom:3px;">
           <span id="hud-power-name">PODER</span> · <span id="hud-power-pct">100%</span>
         </div>
         <div class="hud-power-bar">
@@ -46,6 +46,20 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
         </div>
       </div>
       <button id="hud-btn-use-power" class="px-btn px-btn-sm px-btn-purple" type="button">[E] USAR</button>
+    </div>
+
+    <!-- PLAYER 2 POWER BAR (2P SAME LAPTOP MODE) -->
+    <div id="hud-power-dock-p2" class="px-panel hud-power-dock-p2 hidden">
+      <span id="hud-p2-power-icon"></span>
+      <div>
+        <div style="font-family:var(--font-pixel);font-size:10px;color:var(--sky-hi);margin-bottom:3px;">
+          J2 <span id="hud-p2-power-name">PODER</span> · <span id="hud-p2-power-pct">100%</span>
+        </div>
+        <div class="hud-power-bar">
+          <div id="hud-p2-power-fill" class="hud-power-fill ready" style="width:100%;"></div>
+        </div>
+      </div>
+      <span id="hud-p2-power-tag" class="px-badge px-badge-purple">[M / P]</span>
     </div>
 
     <!-- COMPACT IN-GAME CONTROLS HINT STRIP -->
@@ -180,6 +194,12 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
     powerPct: el('hud-power-pct'),
     powerFill: el('hud-power-fill'),
     btnUsePower: el('hud-btn-use-power'),
+    p2PowerDock: el('hud-power-dock-p2'),
+    p2PowerIcon: el('hud-p2-power-icon'),
+    p2PowerName: el('hud-p2-power-name'),
+    p2PowerPct: el('hud-p2-power-pct'),
+    p2PowerFill: el('hud-p2-power-fill'),
+    p2PowerTag: el('hud-p2-power-tag'),
     ctrlStrip: el('hud-controls-strip')
   };
 
@@ -199,6 +219,27 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
     }
   };
 
+  const syncPowerDock = (slotKey, player, refs) => {
+    const pwr = getPowerById(player.powerId);
+    const pct = Math.round(player.powerEnergy || 0);
+    const armed = Boolean(player.fireShotReady);
+    const activeFx = (player.powerActiveTimer || 0) > 0 || (player.speedBoostTimer || 0) > 0 || (player.magnetTimer || 0) > 0;
+    const statusText = armed ? '¡CARGADO!' : (activeFx ? 'ACTIVO' : `${pct}%`);
+    const renderKey = `${pwr.id}|${pct}|${armed ? 1 : 0}|${activeFx ? 1 : 0}`;
+    if (cache[`${slotKey}_id`] !== pwr.id) {
+      cache[`${slotKey}_id`] = pwr.id;
+      refs.iconEl.innerHTML = icon(pwr.icon, 22, pwr.color);
+      refs.nameEl.textContent = pwr.short;
+    }
+    if (cache[slotKey] !== renderKey) {
+      cache[slotKey] = renderKey;
+      refs.pctEl.textContent = statusText;
+      refs.fillEl.style.width = `${armed || activeFx ? 100 : pct}%`;
+      refs.fillEl.classList.toggle('ready', pct >= 100 || armed || activeFx);
+      if (refs.btnEl) refs.btnEl.disabled = pct < 100;
+    }
+  };
+
   const sync = () => {
     const scr = engine.state.screen;
     const inMatch = ['PLAYING', 'GOAL', 'KICKOFF', 'PAUSED', 'GAMEOVER'].includes(scr);
@@ -215,6 +256,7 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
 
     if (!inMatch) {
       setToggle('pwrHide', nodes.powerDock, 'hidden', true);
+      setToggle('pwr2Hide', nodes.p2PowerDock, 'hidden', true);
       setToggle('stripHide', nodes.ctrlStrip, 'hidden', true);
       setToggle('cinemaHide', nodes.cinemaBanner, 'hidden', true);
       return;
@@ -296,10 +338,11 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
 
     setToggle('netHide', nodes.netTag, 'hidden', !multiplayer.active);
     if (multiplayer.active) {
+      const linkBadge = multiplayer.getLinkBadgeLabel();
       const pingBucket = Math.max(1, Math.round(multiplayer.latencyMs || 1));
       const netStr = multiplayer.isHost
-        ? `${multiplayer.transport.toUpperCase()} HOST · ${multiplayer.roomCode}`
-        : `${multiplayer.transport.toUpperCase()} · ${pingBucket}ms`;
+        ? `${linkBadge} HOST · ${multiplayer.roomCode}`
+        : `${linkBadge} · ${pingBucket}ms`;
       setText('netTag', nodes.netTag, netStr);
     }
 
@@ -308,44 +351,64 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
     const localPlayer = engine.state.players.find(p =>
       !p.isBot && (multiplayer.active ? p.onlineSlot === multiplayer.localSlot : p.index === 0)
     );
+    const p2Player = (!multiplayer.active && engine.config.p2Mode !== 'OFF')
+      ? engine.state.players.find(p => !p.isBot && p.index === 1)
+      : null;
+
     const showPower = Boolean(engine.config.powersEnabled && localPlayer && ['PLAYING', 'KICKOFF', 'GOAL'].includes(scr));
+    const showPowerP2 = Boolean(engine.config.powersEnabled && p2Player && ['PLAYING', 'KICKOFF', 'GOAL'].includes(scr));
     setToggle('pwrHide', nodes.powerDock, 'hidden', !showPower);
+    setToggle('pwrLeft', nodes.powerDock, 'dock-left', showPowerP2);
+    setToggle('pwr2Hide', nodes.p2PowerDock, 'hidden', !showPowerP2);
+
     if (showPower) {
-      const pwr = getPowerById(localPlayer.powerId);
-      const pct = Math.round(localPlayer.powerEnergy || 0);
-      if (cache.powerId !== pwr.id) {
-        cache.powerId = pwr.id;
-        nodes.powerIcon.innerHTML = icon(pwr.icon, 22, pwr.color);
-        nodes.powerName.textContent = pwr.short;
-      }
-      if (cache.powerPct !== pct) {
-        cache.powerPct = pct;
-        nodes.powerPct.textContent = `${pct}%`;
-        nodes.powerFill.style.width = `${pct}%`;
-        nodes.powerFill.classList.toggle('ready', pct >= 100);
-        nodes.btnUsePower.disabled = pct < 100;
-      }
+      syncPowerDock('pwr1', localPlayer, {
+        iconEl: nodes.powerIcon,
+        nameEl: nodes.powerName,
+        pctEl: nodes.powerPct,
+        fillEl: nodes.powerFill,
+        btnEl: nodes.btnUsePower
+      });
+    }
+    if (showPowerP2) {
+      syncPowerDock('pwr2', p2Player, {
+        iconEl: nodes.p2PowerIcon,
+        nameEl: nodes.p2PowerName,
+        pctEl: nodes.p2PowerPct,
+        fillEl: nodes.p2PowerFill
+      });
     }
 
     const showStrip = scr === 'PLAYING' && !uiPrefs.touchPad;
     setToggle('stripHide', nodes.ctrlStrip, 'hidden', !showStrip);
+    setToggle('strip2p', nodes.ctrlStrip, 'strip-top-2p', Boolean(p2Player));
     if (showStrip) {
       const c = engine.config.controls[0] || {};
+      const c2 = engine.config.controls[1] || {};
       const padName = getConnectedGamepadName() ? '1' : '0';
+      const isTwoP = p2Player ? '1' : '0';
       const dualArrows = (multiplayer.active || engine.config.p2Mode === 'OFF') ? '1' : '0';
-      const stripKey = `${c.up}|${c.left}|${c.down}|${c.right}|${c.kick}|${c.dash}|${c.power}|${padName}|${dualArrows}`;
+      const stripKey = `${c.up}|${c.left}|${c.down}|${c.right}|${c.kick}|${c.dash}|${c.power}|${padName}|${dualArrows}|${isTwoP}|${c2.kick}|${c2.power}`;
       if (cache.stripKey !== stripKey) {
         cache.stripKey = stripKey;
-        const moveLabel = dualArrows === '1'
-          ? 'WASD / ↑↓←→'
-          : `${formatKeyCode(c.up)}/${formatKeyCode(c.left)}/${formatKeyCode(c.down)}/${formatKeyCode(c.right)}`;
-        nodes.ctrlStrip.innerHTML = `
-          <span><strong>${moveLabel}</strong> MOVER</span>
-          <span><strong>${formatKeyCode(c.kick)}</strong> PATEAR</span>
-          <span><strong>${formatKeyCode(c.dash)}</strong> DASH</span>
-          <span><strong>${formatKeyCode(c.power)}</strong> PODER</span>
-          ${padName === '1' ? `<span class="px-badge px-badge-green">${icon('gamepad', 11, '#111')} MANDO</span>` : ''}
-        `;
+        if (isTwoP === '1') {
+          nodes.ctrlStrip.innerHTML = `
+            <span><strong>J1 WASD</strong> · <strong>ESP/F</strong> PATEAR · <strong>SH/G</strong> DASH · <strong>E/R</strong> PODER</span>
+            <span>|</span>
+            <span><strong>J2 ↑↓←→</strong> · <strong>ENT/K</strong> PATEAR · <strong>R-SH/L</strong> DASH · <strong>M/P</strong> PODER</span>
+          `;
+        } else {
+          const moveLabel = dualArrows === '1'
+            ? 'WASD / ↑↓←→'
+            : `${formatKeyCode(c.up)}/${formatKeyCode(c.left)}/${formatKeyCode(c.down)}/${formatKeyCode(c.right)}`;
+          nodes.ctrlStrip.innerHTML = `
+            <span><strong>${moveLabel}</strong> MOVER</span>
+            <span><strong>${formatKeyCode(c.kick)}</strong> PATEAR</span>
+            <span><strong>${formatKeyCode(c.dash)}</strong> DASH</span>
+            <span><strong>${formatKeyCode(c.power)}</strong> PODER</span>
+            ${padName === '1' ? `<span class="px-badge px-badge-green">${icon('gamepad', 11, '#111')} MANDO</span>` : ''}
+          `;
+        }
       }
     }
   };
@@ -364,6 +427,9 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
     if (summary.draw) {
       titleEl.textContent = 'EMPATE EN CANCHA';
       crestEl.innerHTML = icon('trophy', 28, '#66e3f4');
+    } else if (summary.modeKind === 'LOCAL' && summary.p2Mode === 'RIGHT') {
+      titleEl.textContent = summary.scores.LEFT > summary.scores.RIGHT ? '¡GANÓ JUGADOR 1!' : '¡GANÓ JUGADOR 2!';
+      crestEl.innerHTML = icon('crown', 30, '#ffd166');
     } else if (summary.won) {
       titleEl.textContent = summary.modeKind === 'STORY' ? '¡CAMPEÓN DEL ESTADIO!' : '¡VICTORIA DECISIVA!';
       crestEl.innerHTML = icon('crown', 30, '#ffd166');
@@ -374,7 +440,9 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
 
     subEl.textContent = summary.storyPhase
       ? `${summary.storyPhase.code} · ${summary.storyPhase.title.toUpperCase()}`
-      : (summary.modeKind === 'MULTIPLAYER' ? 'PARTIDO ONLINE / LAN FINALIZADO' : 'PARTIDO DE EXHIBICIÓN FINALIZADO');
+      : (summary.modeKind === 'MULTIPLAYER'
+          ? 'PARTIDO ONLINE / LAN FINALIZADO'
+          : (summary.p2Mode === 'RIGHT' ? 'DUELO 2 JUGADORES (MISMA LAPTOP)' : 'PARTIDO LOCAL FINALIZADO'));
 
     const mvpEl = el('go-mvp-badge');
     mvpEl.innerHTML = `${icon('star', 13, '#ffe066')} MVP DEL PARTIDO: <span id="go-mvp-name"></span>`;

@@ -54,7 +54,9 @@ export function openOnlineModal(modalRoot, { autoJoinCode = null, onStartMultipl
     const totalMatch = playersList.length + botsTotal + gkTotal;
     const mode = GAME_MODES[multiplayer.roomConfig.modeIndex] || GAME_MODES[0];
     const lanUrls = multiplayer.lanInfo?.suggestedClientUrls || [];
-    const onlineBadge = multiplayer.colyseusOnline ? 'SERVIDOR 10v10 LISTO' : 'MODO NUBE / LAN';
+    const onlineBadge = multiplayer.p2pConnected
+      ? 'P2P DIRECTO 60Hz'
+      : (multiplayer.colyseusOnline ? 'SERVIDOR 10v10 LISTO' : 'MODO NUBE / LAN');
     const hostUid = playersList[0]?.[1]?.uid;
 
     modalRoot.classList.remove('hidden');
@@ -240,9 +242,9 @@ export function openOnlineModal(modalRoot, { autoJoinCode = null, onStartMultipl
         </div>
 
         <div class="modal-footer">
-          <span style="font-size:10px;color:var(--text-muted);">
+          <span style="font-size:11px;color:var(--text-muted);">
             ${multiplayer.active
-              ? `Estado: Conectado (${multiplayer.roomCode}) · Ping: ${Math.max(1, Math.round(multiplayer.latencyMs || 1))}ms`
+              ? `Estado: Conectado (${multiplayer.roomCode}) · ${multiplayer.p2pConnected ? 'P2P DIRECTO 60Hz · ' : ''}Ping: ${Math.max(1, Math.round(multiplayer.latencyMs || 1))}ms`
               : 'Estado: Listo para crear o unirte a una sala'}
           </span>
           <button id="onl-back" class="px-btn px-btn-slate px-btn-sm" type="button">VOLVER AL HUB</button>

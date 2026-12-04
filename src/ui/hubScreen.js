@@ -117,28 +117,46 @@ export function mountHubScreen(container, actions) {
                     <span class="px-badge px-badge-green">OFFLINE · 1v1 A 10v10</span>
                     <h2 class="mode-card-title" style="margin-top:10px;">PARTIDO LOCAL</h2>
                     <p class="mode-card-desc">
-                      Juega 1v1, 3v3, 6v6 o <strong>Mega Estadio 10v10</strong> con bots tácticos, arqueros inteligentes y poderes.
+                      Juega 1v1, 3v3 o <strong>Mega Estadio 10v10</strong> con bots tácticos, arqueros inteligentes y poderes.
                     </p>
                   </div>
-                  ${icon('gamepad', 34, '#8ce99a')}
+                  ${icon('gamepad', 32, '#8ce99a')}
                 </div>
                 <div class="mode-card-footer">
-                  <span style="font-size:11px;color:#b2f2bb;">1P / 2P EN MISMO TECLADO</span>
+                  <span style="font-size:11px;color:#b2f2bb;">1P / CON BOTS</span>
                   <span class="px-btn px-btn-green px-btn-sm">JUGAR LOCAL</span>
                 </div>
               </div>
 
-              <!-- CARD 2: ONLINE & LAN MULTIPLAYER (UP TO 20 PLAYERS) -->
+              <!-- CARD 2: 2 PLAYERS ON SAME LAPTOP -->
+              <div id="hub-card-2p" class="px-panel mode-card mode-card-2p" role="button" tabindex="0">
+                <div class="mode-card-top">
+                  <div>
+                    <span class="px-badge px-badge-gold">WASD vs FLECHAS ↑↓←→</span>
+                    <h2 class="mode-card-title" style="margin-top:10px;">2 JUGADORES (LAPTOP)</h2>
+                    <p class="mode-card-desc">
+                      Duelo <strong>P1 vs P2</strong> o <strong>Co-Op vs IA</strong> en la misma laptop con 2 barras de poder en cancha.
+                    </p>
+                  </div>
+                  ${icon('users', 32, '#ffe066')}
+                </div>
+                <div class="mode-card-footer">
+                  <span style="font-size:11px;color:#ffe066;">TECLADO COMPARTIDO</span>
+                  <span class="px-btn px-btn-gold px-btn-sm">DUELO 2P</span>
+                </div>
+              </div>
+
+              <!-- CARD 3: ONLINE & LAN MULTIPLAYER (UP TO 20 PLAYERS) -->
               <div id="hub-card-online" class="px-panel mode-card mode-card-online" role="button" tabindex="0">
                 <div class="mode-card-top">
                   <div>
-                    <span id="hub-live-online-badge" class="px-badge px-badge-sky">ONLINE 10v10 + LAN FLUIDO</span>
+                    <span id="hub-live-online-badge" class="px-badge px-badge-sky">P2P 60Hz · LAN + 10v10</span>
                     <h2 class="mode-card-title" style="margin-top:10px;">ONLINE &amp; LAN</h2>
                     <p class="mode-card-desc">
-                      Juega en salas <strong>Online 10v10</strong>, <strong>Sala Nube</strong> o <strong>LAN Ultra-Fluido</strong> con predicción local y ping en vivo.
+                      Salas <strong>P2P / LAN sin lag</strong> y <strong>Colyseus 10v10</strong> con predicción local y ping real.
                     </p>
                   </div>
-                  ${icon('globe', 34, '#66d9e8')}
+                  ${icon('globe', 32, '#66d9e8')}
                 </div>
                 <div class="mode-card-footer">
                   <span id="hub-live-online-sub" style="font-size:11px;color:#a5f3fc;">SERVIDORES EN VIVO</span>
@@ -225,6 +243,7 @@ export function mountHubScreen(container, actions) {
     };
 
     wireCard(container.querySelector('#hub-card-local'), actions.onOpenLocal);
+    wireCard(container.querySelector('#hub-card-2p'), actions.onOpenTwoPlayer || actions.onOpenLocal);
     wireCard(container.querySelector('#hub-card-online'), actions.onOpenOnline);
     wireCard(container.querySelector('#hub-card-story'), actions.onOpenStory);
     container.querySelector('#hub-btn-story-play').addEventListener('click', (e) => {

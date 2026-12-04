@@ -501,12 +501,16 @@ export function renderGameFrame(canvas, engine, timeSec) {
     if (p.powerActiveTimer > 0 || p.fireShotReady || p.magnetTimer > 0 || p.speedBoostTimer > 0) {
       const pwr = getPowerById(p.powerId);
       ctx.save();
-      ctx.strokeStyle = pwr.color;
+      const ringColor = p.fireShotReady ? '#fb923c' : pwr.color;
+      ctx.strokeStyle = ringColor;
       ctx.lineWidth = 2.5;
       ctx.globalAlpha = 0.72 + Math.sin(timeSec * 8) * 0.22;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y + 8, 20, 0, Math.PI * 2);
-      ctx.stroke();
+      ctx.strokeRect(Math.round(p.x - 18), Math.round(p.y - 10), 36, 36);
+
+      if (p.fireShotReady) {
+        ctx.fillStyle = p.powerId === 'meteor_strike' ? '#facc15' : '#fb923c';
+        ctx.fillRect(Math.round(p.x - 3), Math.round(p.y - 34 + Math.sin(timeSec * 10) * 2), 6, 6);
+      }
 
       if (p.magnetTimer > 0 && state.ball && !state.ball.owner) {
         ctx.strokeStyle = '#c084fc';
