@@ -1,30 +1,30 @@
 :root {
-  /* Modern Arcade Pixel Palette — High Contrast & Vibrant Stadium Clarity */
-  --bg-night: #0b1020;
-  --bg-deep: #11172d;
-  --panel-slate: #171f3b;
-  --panel-slate-hi: #253159;
-  --panel-dark: #0e1326;
-  --parchment: #f6e7c6;
-  --parchment-dark: #d7bc87;
-  --ink-dark: #1d140c;
+  /* Modern Esports-Arcade Stadium Palette */
+  --bg-night: #080c18;
+  --bg-deep: #0f162b;
+  --panel-slate: #161f3b;
+  --panel-slate-hi: #24315c;
+  --panel-dark: #0c1224;
+  --parchment: #f8ebd0;
+  --parchment-dark: #dcc38f;
+  --ink-dark: #1b130c;
 
   /* Crisp Gold & Midnight Borders */
   --frame-gold: #ffd166;
   --frame-gold-mid: #d6932b;
   --frame-gold-dark: #7a4b12;
-  --outline-black: #070912;
+  --outline-black: #060913;
 
   /* Vibrant Game Accents */
   --emerald: #2fb344;
   --emerald-hi: #69db7c;
-  --emerald-dark: #176926;
-  --sky: #18a9c4;
+  --emerald-dark: #156624;
+  --sky: #16a3c7;
   --sky-hi: #66e3f4;
-  --sky-dark: #0a5d70;
+  --sky-dark: #0a5870;
   --royal: #4263eb;
   --royal-hi: #748ffc;
-  --royal-dark: #223599;
+  --royal-dark: #203294;
   --violet: #9c36b5;
   --violet-hi: #e599f7;
   --violet-dark: #541963;
@@ -35,18 +35,18 @@
   --amber-hi: #ffe066;
   --amber-dark: #945800;
 
-  /* Rarity Tiers (Inventory Slots) */
+  /* Rarity Tiers */
   --rarity-common: #94a3b8;
   --rarity-rare: #38bdf8;
   --rarity-epic: #c084fc;
   --rarity-legendary: #facc15;
 
-  /* Typography */
-  --text-light: #ffffff;
+  /* Typography — Sleek Esports Headers + Razor-Sharp UI */
+  --text-light: #f8fafc;
   --text-soft: #d5e0ff;
   --text-muted: #93a3cc;
-  --font-display: 'Press Start 2P', 'Silkscreen', 'Courier New', monospace;
-  --font-ui: 'Silkscreen', 'Courier New', monospace;
+  --font-display: 'Chakra Petch', 'Outfit', system-ui, sans-serif;
+  --font-ui: 'Outfit', system-ui, -apple-system, sans-serif;
 }
 
 * {
@@ -55,7 +55,11 @@
   padding: 0;
   user-select: none;
   -webkit-user-select: none;
+}
+
+canvas {
   image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 input, textarea {
@@ -78,11 +82,10 @@ html, body {
 }
 ::-webkit-scrollbar-track {
   background: var(--panel-dark);
-  border-left: 2px solid var(--outline-black);
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--frame-gold-mid);
-  border: 2px solid var(--outline-black);
+  background: rgba(255, 209, 102, 0.45);
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--frame-gold);

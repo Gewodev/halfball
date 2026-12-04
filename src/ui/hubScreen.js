@@ -114,17 +114,17 @@ export function mountHubScreen(container, actions) {
               <div id="hub-card-local" class="px-panel mode-card mode-card-local" role="button" tabindex="0">
                 <div class="mode-card-top">
                   <div>
-                    <span class="px-badge px-badge-green">OFFLINE · HASTA 10v10</span>
+                    <span class="px-badge px-badge-green">OFFLINE · 1v1 A 10v10</span>
                     <h2 class="mode-card-title" style="margin-top:10px;">PARTIDO LOCAL</h2>
                     <p class="mode-card-desc">
-                      Juega 1v1, 3v3, 6v6 o <strong>Mega Estadio 10v10</strong>. Configura Bots, Arquero, P1 vs P2 y Poderes.
+                      Juega 1v1, 3v3, 6v6 o <strong>Mega Estadio 10v10</strong> con bots tácticos, arqueros inteligentes y poderes.
                     </p>
                   </div>
                   ${icon('gamepad', 34, '#8ce99a')}
                 </div>
                 <div class="mode-card-footer">
                   <span style="font-size:11px;color:#b2f2bb;">1P / 2P EN MISMO TECLADO</span>
-                  <span class="px-btn px-btn-green px-btn-sm">CONFIGURAR Y JUGAR</span>
+                  <span class="px-btn px-btn-green px-btn-sm">JUGAR LOCAL</span>
                 </div>
               </div>
 
@@ -132,17 +132,17 @@ export function mountHubScreen(container, actions) {
               <div id="hub-card-online" class="px-panel mode-card mode-card-online" role="button" tabindex="0">
                 <div class="mode-card-top">
                   <div>
-                    <span id="hub-live-online-badge" class="px-badge px-badge-sky">COLYSEUS 10v10 + LAN</span>
+                    <span id="hub-live-online-badge" class="px-badge px-badge-sky">ONLINE 10v10 + LAN FLUIDO</span>
                     <h2 class="mode-card-title" style="margin-top:10px;">ONLINE &amp; LAN</h2>
                     <p class="mode-card-desc">
-                      Juega en salas <strong>Online 10v10</strong>, <strong>Sala Nube</strong> o <strong>LAN Wi-Fi</strong> con link de invitación y conteo en vivo.
+                      Juega en salas <strong>Online 10v10</strong>, <strong>Sala Nube</strong> o <strong>LAN Ultra-Fluido</strong> con predicción local y ping en vivo.
                     </p>
                   </div>
                   ${icon('globe', 34, '#66d9e8')}
                 </div>
                 <div class="mode-card-footer">
                   <span id="hub-live-online-sub" style="font-size:11px;color:#a5f3fc;">SERVIDORES EN VIVO</span>
-                  <span class="px-btn px-btn-sky px-btn-sm">BUSCAR / CREAR SALA</span>
+                  <span class="px-btn px-btn-sky px-btn-sm">ENTRAR A SALA</span>
                 </div>
               </div>
             </div>
@@ -151,7 +151,7 @@ export function mountHubScreen(container, actions) {
             <div id="hub-card-story" class="px-panel mode-card mode-card-story" role="button" tabindex="0">
               <div class="mode-card-top">
                 <div>
-                  <span class="px-badge px-badge-gold">CAMPAÑA POR CUENTA · ${currentPhase.code}: ${currentPhase.title.toUpperCase()}</span>
+                  <span class="px-badge px-badge-gold">CAMPAÑA · ${currentPhase.code}: ${currentPhase.title.toUpperCase()}</span>
                   <h2 class="mode-card-title" style="margin-top:10px;">MODO HISTORIA: RUTA DEL CAMPEÓN</h2>
                   <p class="mode-card-desc">
                     Enfrenta a <strong>${currentPhase.bossName}</strong> (${currentPhase.subtitle}). Gana fases para desbloquear
@@ -173,7 +173,7 @@ export function mountHubScreen(container, actions) {
                 </div>
                 <button id="hub-btn-story-play" class="px-btn px-btn-gold px-btn-lg" type="button">
                   ${icon('star', 16, '#2b1d12')}
-                  <span>VER FASES / JUGAR</span>
+                  <span>EXPLORAR FASES</span>
                 </button>
               </div>
             </div>
@@ -248,7 +248,7 @@ export function mountHubScreen(container, actions) {
     } else {
       badge.className = 'px-badge px-badge-sky';
       badge.textContent = multiplayer.colyseusOnline ? 'SERVIDOR 10v10 ACTIVO' : 'MODO NUBE + LAN LISTO';
-      sub.textContent = multiplayer.lanInfo?.suggestedClientUrls?.length ? 'WI-FI / LAN DETECTADO' : 'HASTA 10v10 SIN CONFIGURAR';
+      sub.textContent = multiplayer.lanInfo?.suggestedClientUrls?.length ? 'WI-FI / LAN DETECTADO' : 'LAN ULTRA-FLUIDO · HASTA 10v10';
     }
   };
 

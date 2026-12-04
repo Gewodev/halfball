@@ -40,6 +40,9 @@ export class Player {
     this.pickupCooldown = 0;
     this.gkHoldTimer = 0;
     this.gkSaveAnim = 0;
+    this.lobClear = false;
+    this.predVx = 0;
+    this.predVy = 0;
 
     // Special Power State
     this.powerEnergy = 100;
@@ -84,6 +87,9 @@ export class Player {
     this.pickupCooldown = 0;
     this.gkHoldTimer = 0;
     this.gkSaveAnim = 0;
+    this.lobClear = false;
+    this.predVx = 0;
+    this.predVy = 0;
     this.powerActiveTimer = 0;
     this.fireShotReady = false;
     this.magnetTimer = 0;
@@ -111,6 +117,7 @@ export class Ball {
     this.passAssistTimer = 0;
     this.stealImmunity = 0;
     this.lastTouchTeam = null;
+    this.lastTouchPlayerName = '';
     this.spinAngle = 0;
     this.fireTimer = 0;
     this.meteorTimer = 0;
@@ -129,6 +136,7 @@ export class Ball {
     this.passTarget = null;
     this.passAssistTimer = 0;
     this.stealImmunity = 0;
+    this.lastTouchPlayerName = '';
     this.fireTimer = 0;
     this.meteorTimer = 0;
   }

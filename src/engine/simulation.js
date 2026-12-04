@@ -12,6 +12,7 @@ import { getPowerById } from '../data/powers.js';
 import { sound } from '../services/sound.js';
 import { Ball, Player } from './entities.js';
 import { assignFormationSpawns, buildMatchRoster, getSquadStats } from './formations.js';
+import { createCinemaState, triggerCinema, updateCinema } from './cinema.js';
 import { updateBotAI } from './ai.js';
 import {
   initAmbientParticles,
@@ -54,12 +55,16 @@ export class GameEngine {
       timeRemaining: 120,
       scores: { LEFT: 0, RIGHT: 0 },
       lastScoringTeam: null,
+      lastScorerName: '',
       goalText: '',
       goalTimer: 0,
       fireworkSpawnTimer: 0,
       netRipple: { LEFT: 0, RIGHT: 0 },
       screenShake: 0,
       crowdExcitement: 0,
+      cinema: createCinemaState(),
+      matchStats: { shotsL: 0, shotsR: 0, powersL: 0, powersR: 0, stealsL: 0, stealsR: 0, scorers: {} },
+      mvpName: '',
       players: [],
       ball: new Ball(this.pitch.centerX, this.pitch.centerY),
       particles: [],
@@ -71,6 +76,8 @@ export class GameEngine {
 
     this.keysDown = new Set();
     this.gamepadInput = { active: false, x: 0, y: 0 };
+    this._snapCounter = 0;
+    this._lastAppliedCinemaSeq = 0;
     initAmbientParticles(this.state, this.pitch);
   }
 
@@ -111,6 +118,7 @@ export class GameEngine {
     const mode = GAME_MODES[this.config.modeIndex] || GAME_MODES[0];
     this.state.scores = { LEFT: 0, RIGHT: 0 };
     this.state.lastScoringTeam = null;
+    this.state.lastScorerName = '';
     this.state.goalText = '';
     this.state.timeRemaining = storyPhase ? storyPhase.duration : mode.duration;
     this.state.particles = [];
@@ -120,6 +128,11 @@ export class GameEngine {
     this.state.netRipple = { LEFT: 0, RIGHT: 0 };
     this.state.screenShake = 0;
     this.state.crowdExcitement = 0.15;
+    this.state.cinema = createCinemaState();
+    this.state.matchStats = { shotsL: 0, shotsR: 0, powersL: 0, powersR: 0, stealsL: 0, stealsR: 0, scorers: {} };
+    this.state.mvpName = '';
+    this._snapCounter = 0;
+    this._lastAppliedCinemaSeq = 0;
 
     this.state.players = buildMatchRoster(this.config, profile, mpState, storyPhase);
     this.state.ball = new Ball(this.pitch.centerX, this.pitch.centerY);
@@ -263,6 +276,8 @@ export class GameEngine {
       const powerDef = getPowerById(player.powerId);
       player.powerEnergy = 0;
       player.powerActiveTimer = 2.5;
+      if (player.team === 'LEFT') this.state.matchStats.powersL++;
+      else this.state.matchStats.powersR++;
       sound.powerActivate();
       spawnBurstParticles(this.state, this.config, player.x, player.y, powerDef.color, 18, 175);
 
@@ -273,28 +288,86 @@ export class GameEngine {
         player.vx = (player.facingX / len) * (PHYSICS.dashSpeed * 1.15);
         player.vy = (player.facingY / len) * (PHYSICS.dashSpeed * 1.15);
         spawnShockwaveRing(this.state, this.config, player.x, player.y, '#38bdf8', 95);
+        const inAttackHalf = player.team === 'LEFT' ? player.x >= this.pitch.centerX : player.x <= this.pitch.centerX;
+        if (ball.owner === player && inAttackHalf) {
+          triggerCinema(this.state, this.pitch, {
+            kind: 'power_dash',
+            focusX: player.x,
+            focusY: player.y,
+            zoom: 1.2,
+            duration: 0.48,
+            slowMo: 0.42,
+            title: 'TURBO RELÁMPAGO',
+            subtitle: player.label,
+            accent: '#38bdf8',
+            actor: player
+          });
+        }
       } else if (powerDef.id === 'fire_shot') {
         player.fireShotReady = true;
         spawnShockwaveRing(this.state, this.config, player.x, player.y, '#fb923c', 90);
         if (ball.owner === player) {
           this.fireSpecialShot(player, 1.68, 120, 'fire');
+        } else {
+          triggerCinema(this.state, this.pitch, {
+            kind: 'power_fire',
+            focusX: player.x,
+            focusY: player.y,
+            zoom: 1.22,
+            duration: 0.5,
+            slowMo: 0.36,
+            title: 'TIRO DE FUEGO',
+            subtitle: player.label,
+            accent: '#fb923c',
+            actor: player
+          });
         }
       } else if (powerDef.id === 'frost_tackle') {
         spawnShockwaveRing(this.state, this.config, player.x, player.y, '#67e8f9', 175);
+        let hitCount = 0;
         for (const opp of this.state.players) {
           if (opp.team !== player.team && Math.hypot(opp.x - player.x, opp.y - player.y) <= 175) {
             opp.frozenTimer = 2.4;
             opp.vx *= 0.25;
             opp.vy *= 0.25;
+            hitCount++;
             if (ball.owner === opp && ball.stealImmunity <= 0) {
               ball.owner = player;
+              ball.lastTouchTeam = player.team;
+              ball.lastTouchPlayerName = player.label;
               ball.stealImmunity = 0.4;
             }
           }
         }
+        triggerCinema(this.state, this.pitch, {
+          kind: 'power_frost',
+          focusX: player.x,
+          focusY: player.y,
+          zoom: hitCount > 0 ? 1.24 : 1.18,
+          duration: 0.56,
+          slowMo: 0.32,
+          title: 'BARRIDA GLACIAL',
+          subtitle: player.label,
+          accent: '#67e8f9',
+          actor: player
+        });
       } else if (powerDef.id === 'ball_magnet') {
         player.magnetTimer = 2.8;
         spawnShockwaveRing(this.state, this.config, player.x, player.y, '#c084fc', 150);
+        if (!ball.owner && Math.hypot(ball.x - player.x, ball.y - player.y) <= 220) {
+          triggerCinema(this.state, this.pitch, {
+            kind: 'power_magnet',
+            focusX: (player.x + ball.x) * 0.5,
+            focusY: (player.y + ball.y) * 0.5,
+            zoom: 1.18,
+            duration: 0.45,
+            slowMo: 0.48,
+            title: 'IMÁN DE BALÓN',
+            subtitle: player.label,
+            accent: '#c084fc',
+            actor: player
+          });
+        }
       } else if (powerDef.id === 'shockwave') {
         this.state.screenShake = Math.max(this.state.screenShake, 0.25);
         spawnShockwaveRing(this.state, this.config, player.x, player.y, '#4ade80', 170);
@@ -314,6 +387,18 @@ export class GameEngine {
             }
           }
         }
+        triggerCinema(this.state, this.pitch, {
+          kind: 'power_shock',
+          focusX: player.x,
+          focusY: player.y,
+          zoom: 1.24,
+          duration: 0.56,
+          slowMo: 0.3,
+          title: 'ONDA DE CHOQUE',
+          subtitle: player.label,
+          accent: '#4ade80',
+          actor: player
+        });
       } else if (powerDef.id === 'meteor_strike') {
         this.state.screenShake = Math.max(this.state.screenShake, 0.32);
         spawnShockwaveRing(this.state, this.config, player.x, player.y, '#facc15', 140);
@@ -322,6 +407,18 @@ export class GameEngine {
           this.fireSpecialShot(player, 1.85, 210, 'meteor');
         } else {
           player.fireShotReady = true;
+          triggerCinema(this.state, this.pitch, {
+            kind: 'power_meteor',
+            focusX: player.x,
+            focusY: player.y,
+            zoom: 1.24,
+            duration: 0.52,
+            slowMo: 0.35,
+            title: 'METEORO CARGADO',
+            subtitle: player.label,
+            accent: '#facc15',
+            actor: player
+          });
         }
       }
       return;
@@ -340,7 +437,9 @@ export class GameEngine {
           return;
         }
 
-        const teammate = this.findBestPassTeammate(player);
+        const isLobClear = Boolean(player.lobClear);
+        player.lobClear = false;
+        const teammate = isLobClear ? null : this.findBestPassTeammate(player);
         let nx, ny, kickSpeed;
 
         if (teammate) {
@@ -358,9 +457,15 @@ export class GameEngine {
           const dirLen = Math.hypot(player.facingX, player.facingY) || 1;
           nx = player.facingX / dirLen;
           ny = player.facingY / dirLen;
-          kickSpeed = player.isGoalkeeper ? PHYSICS.kickPower * 1.05 : PHYSICS.kickPower;
+          kickSpeed = player.isGoalkeeper
+            ? PHYSICS.kickPower * (isLobClear ? 0.96 : 1.05)
+            : PHYSICS.kickPower;
           ball.passTarget = null;
           ball.passAssistTimer = 0;
+          if (!player.isGoalkeeper) {
+            if (player.team === 'LEFT') this.state.matchStats.shotsL++;
+            else this.state.matchStats.shotsR++;
+          }
         }
 
         ball.owner = null;
@@ -375,10 +480,38 @@ export class GameEngine {
           ball.vx = (ball.vx / spd) * PHYSICS.kickMaxBallSpeed;
           ball.vy = (ball.vy / spd) * PHYSICS.kickMaxBallSpeed;
         }
-        ball.vz = teammate ? 55 : 115;
+        ball.vz = isLobClear ? 205 : (teammate ? 55 : 115);
         ball.lastTouchTeam = player.team;
-        ball.stealImmunity = 0.12;
+        ball.lastTouchPlayerName = player.label;
+        ball.stealImmunity = isLobClear ? 0.3 : 0.12;
         this.grantEnergy(player, 10);
+
+        if (!teammate && !player.isGoalkeeper) {
+          const mode = GAME_MODES[this.config.modeIndex] || GAME_MODES[0];
+          const target = TARGET_SCORES[this.config.targetScoreIndex] || 5;
+          const enemyGoalX = player.team === 'LEFT' ? this.pitch.right : this.pitch.left;
+          const distGoal = Math.hypot(enemyGoalX - player.x, this.pitch.centerY - player.y);
+          const aimingForward = player.team === 'LEFT' ? nx > 0.35 : nx < -0.35;
+          const isDecisiveTime =
+            mode.id === 'GOLDEN_GOAL' ||
+            (this.state.timeRemaining > 0 && this.state.timeRemaining <= 20 && Math.abs(this.state.scores.LEFT - this.state.scores.RIGHT) <= 1) ||
+            (mode.id === 'FIRST_TO_X' && Math.max(this.state.scores.LEFT, this.state.scores.RIGHT) >= target - 1);
+
+          if (isDecisiveTime && aimingForward && distGoal <= 340) {
+            triggerCinema(this.state, this.pitch, {
+              kind: 'decisive_shot',
+              focusX: ball.x,
+              focusY: ball.y,
+              zoom: 1.22,
+              duration: 0.48,
+              slowMo: 0.34,
+              title: 'REMATE DECISIVO',
+              subtitle: player.label,
+              accent: '#ffd166',
+              actor: player
+            });
+          }
+        }
 
         spawnBurstParticles(this.state, this.config, ball.x, ball.y, teammate ? '#66d9e8' : '#ffd43b', 9, 140);
         sound.kick();
@@ -394,6 +527,8 @@ export class GameEngine {
             if (prevOwner) {
               prevOwner.stunTimer = 0.22;
               prevOwner.pickupCooldown = 0.26;
+              if (player.team === 'LEFT') this.state.matchStats.stealsL++;
+              else this.state.matchStats.stealsR++;
             }
             const dx = ball.x - player.x;
             const dy = ball.y - player.y;
@@ -405,6 +540,7 @@ export class GameEngine {
             ball.vy = ny * (PHYSICS.kickPower * 0.8);
             ball.vz = 85;
             ball.lastTouchTeam = player.team;
+            ball.lastTouchPlayerName = player.label;
             ball.stealImmunity = PHYSICS.stealImmunityTime;
             this.grantEnergy(player, 15);
 
@@ -463,12 +599,37 @@ export class GameEngine {
     ball.vy = ny * (PHYSICS.kickPower * powerMult);
     ball.vz = vzBoost;
     ball.lastTouchTeam = player.team;
+    ball.lastTouchPlayerName = player.label;
     ball.stealImmunity = 0.28;
+    if (player.team === 'LEFT') this.state.matchStats.shotsL++;
+    else this.state.matchStats.shotsR++;
     if (kind === 'meteor') ball.meteorTimer = 1.65;
     else ball.fireTimer = 1.45;
     this.state.screenShake = Math.max(this.state.screenShake, 0.22);
+    triggerCinema(this.state, this.pitch, {
+      kind: kind === 'meteor' ? 'power_meteor' : 'power_fire',
+      focusX: ball.x,
+      focusY: ball.y,
+      zoom: 1.28,
+      duration: 0.6,
+      slowMo: 0.28,
+      title: kind === 'meteor' ? 'METEORO SUPREMO' : 'TIRO DE FUEGO',
+      subtitle: player.label,
+      accent: kind === 'meteor' ? '#facc15' : '#fb923c',
+      actor: player
+    });
     spawnBurstParticles(this.state, this.config, ball.x, ball.y, kind === 'meteor' ? '#facc15' : '#fb923c', 18, 200);
     sound.kick();
+  }
+
+  computeMvpName() {
+    const scorers = Object.entries(this.state.matchStats?.scorers || {});
+    if (scorers.length > 0) {
+      scorers.sort((a, b) => b[1] - a[1]);
+      return scorers[0][0];
+    }
+    const human = this.state.players.find(p => !p.isBot);
+    return human?.label || 'CAMPEÓN';
   }
 
   triggerGoal(scoringSide) {
@@ -483,7 +644,33 @@ export class GameEngine {
     this.state.fireworkSpawnTimer = 0.25;
 
     const palette = TEAM_PALETTE[scoringSide === 'LEFT' ? this.config.team1ColorIndex : this.config.team2ColorIndex] || TEAM_PALETTE[0];
-    this.state.goalText = `¡GOL DE ${palette.name}!`;
+    const ball = this.state.ball;
+    const scorer = ball.lastTouchTeam === scoringSide && ball.lastTouchPlayerName ? ball.lastTouchPlayerName : '';
+    this.state.lastScorerName = scorer;
+    if (scorer) {
+      this.state.matchStats.scorers[scorer] = (this.state.matchStats.scorers[scorer] || 0) + 1;
+    }
+    this.state.goalText = scorer ? `¡GOL DE ${scorer} (${palette.name})!` : `¡GOL DE ${palette.name}!`;
+
+    const mode = GAME_MODES[this.config.modeIndex] || GAME_MODES[0];
+    const isDecisiveGoal =
+      mode.id === 'GOLDEN_GOAL' ||
+      (this.state.timeRemaining > 0 && this.state.timeRemaining <= 20 && Math.abs(this.state.scores.LEFT - this.state.scores.RIGHT) <= 1) ||
+      ball.fireTimer > 0 ||
+      ball.meteorTimer > 0;
+
+    triggerCinema(this.state, this.pitch, {
+      kind: isDecisiveGoal ? 'decisive_goal' : 'goal',
+      focusX: scoringSide === 'LEFT' ? this.pitch.right - 28 : this.pitch.left + 28,
+      focusY: this.pitch.centerY,
+      zoom: isDecisiveGoal ? 1.32 : 1.15,
+      duration: isDecisiveGoal ? 1.15 : 0.7,
+      slowMo: isDecisiveGoal ? 0.35 : 0.65,
+      title: isDecisiveGoal ? '¡GOL DECISIVO!' : '¡GOOOOL!',
+      subtitle: scorer || palette.name,
+      accent: palette.secondary,
+      force: true
+    });
 
     // Grant comeback power energy to conceding team
     for (const p of this.state.players) {
@@ -517,6 +704,8 @@ export class GameEngine {
   }
 
   finishMatch() {
+    const mvpName = this.computeMvpName();
+    this.state.mvpName = mvpName;
     this.setScreen('GAMEOVER');
     sound.whistle(true);
     const left = this.state.scores.LEFT;
@@ -528,16 +717,22 @@ export class GameEngine {
       spawnGoalConfetti(this.state, this.config, this.pitch, 110);
       launchFirework(this.state, this.config, this.pitch, 'RIGHT');
     }
+    const localPlayer = this.state.players.find(p => !p.isBot && p.controls) || this.state.players.find(p => !p.isBot);
+    const localTeam = localPlayer?.team || 'LEFT';
+    const won = localTeam === 'RIGHT' ? right > left : left > right;
     this.callbacks.onMatchEnd?.({
       modeKind: this.state.modeKind,
       storyPhase: this.storyPhase,
       scores: { ...this.state.scores },
-      won: left > right,
-      draw: left === right
+      won,
+      draw: left === right,
+      mvpName,
+      stats: { ...this.state.matchStats }
     }, this);
   }
 
-  update(dt, mpState = null) {
+  update(rawDt, mpState = null) {
+    const dt = updateCinema(this.state, this.pitch, rawDt);
     if (this.state.screenShake > 0) this.state.screenShake = Math.max(0, this.state.screenShake - dt);
     this.state.netRipple.LEFT = Math.max(0, this.state.netRipple.LEFT - dt * 1.4);
     this.state.netRipple.RIGHT = Math.max(0, this.state.netRipple.RIGHT - dt * 1.4);
@@ -903,6 +1098,9 @@ export class GameEngine {
     ball.vz = 85;
     ball.stealImmunity = PHYSICS.stealImmunityTime;
     ball.lastTouchTeam = tackler.team;
+    ball.lastTouchPlayerName = tackler.label;
+    if (tackler.team === 'LEFT') this.state.matchStats.stealsL++;
+    else this.state.matchStats.stealsR++;
     this.grantEnergy(tackler, 18);
 
     target.stunTimer = 0.42;
@@ -927,6 +1125,9 @@ export class GameEngine {
     ball.vz = 0;
     ball.stealImmunity = PHYSICS.stealImmunityTime + 0.1;
     ball.lastTouchTeam = stealer.team;
+    ball.lastTouchPlayerName = stealer.label;
+    if (stealer.team === 'LEFT') this.state.matchStats.stealsL++;
+    else this.state.matchStats.stealsR++;
     this.grantEnergy(stealer, 16);
 
     target.stunTimer = 0.3;
@@ -1023,58 +1224,252 @@ export class GameEngine {
     return false;
   }
 
-  serializeSnapshot(serverNow) {
-    const playerFields = [
-      'vx', 'vy', 'facingX', 'facingY', 'dashTimer', 'dashCooldown',
-      'slideTimer', 'slideCooldown', 'recoveryTimer', 'kickCooldown', 'kickAnimTimer',
-      'stunTimer', 'pickupCooldown', 'gkSaveAnim', 'runCycle', 'celebratePhase',
-      'powerEnergy', 'powerActiveTimer', 'frozenTimer', 'speedBoostTimer', 'magnetTimer'
-    ];
-    return {
-      ts: serverNow,
-      screen: this.state.screen,
-      pitchId: this.pitch.id || 'NORMAL',
-      timeRemaining: r1(this.state.timeRemaining),
-      scores: this.state.scores,
-      lastScoringTeam: this.state.lastScoringTeam,
-      goalText: this.state.goalText,
-      goalTimer: r2(this.state.goalTimer),
-      netRipple: { LEFT: r2(this.state.netRipple.LEFT), RIGHT: r2(this.state.netRipple.RIGHT) },
-      screenShake: r2(this.state.screenShake),
-      players: this.state.players.map(p => {
-        const item = {
-          index: p.index,
-          team: p.team,
-          isBot: p.isBot,
-          isGoalkeeper: p.isGoalkeeper,
-          isBoss: p.isBoss,
-          role: p.role,
-          label: p.label,
-          onlineSlot: p.onlineSlot,
-          powerId: p.powerId,
-          x: r2(p.x),
-          y: r2(p.y),
-          kickChargeTime: r2(p.kickChargeTime)
-        };
-        playerFields.forEach(k => { item[k] = r1(p[k]); });
-        return item;
+  serializeSnapshot(serverNow, forceMeta = false) {
+    this._snapCounter = (this._snapCounter || 0) + 1;
+    const includeMeta = forceMeta || this._snapCounter <= 3 || this._snapCounter % 30 === 0;
+    const ball = this.state.ball;
+    const cin = this.state.cinema;
+
+    const snap = {
+      v: 2,
+      t: serverNow,
+      s: this.state.screen,
+      pid: this.pitch.id || 'NORMAL',
+      tr: r1(this.state.timeRemaining),
+      sc: [this.state.scores.LEFT, this.state.scores.RIGHT],
+      ls: this.state.lastScoringTeam === 'LEFT' ? 1 : (this.state.lastScoringTeam === 'RIGHT' ? 2 : 0),
+      gt: this.state.goalText || '',
+      sn: this.state.lastScorerName || '',
+      nr: [r2(this.state.netRipple.LEFT), r2(this.state.netRipple.RIGHT)],
+      sh: r2(this.state.screenShake),
+      ce: r2(this.state.crowdExcitement),
+      p: this.state.players.map(p => {
+        let flags = 0;
+        if (p.dashTimer > 0) flags |= 1;
+        if (p.slideTimer > 0) flags |= 2;
+        if (p.kickAnimTimer > 0) flags |= 4;
+        if (p.gkSaveAnim > 0) flags |= 8;
+        if (p.powerActiveTimer > 0) flags |= 16;
+        if (p.fireShotReady) flags |= 32;
+        if (p.magnetTimer > 0) flags |= 64;
+        if (p.frozenTimer > 0) flags |= 128;
+        if (p.speedBoostTimer > 0) flags |= 256;
+        return [
+          r2(p.x), r2(p.y),
+          r1(p.vx), r1(p.vy),
+          r2(p.facingX), r2(p.facingY),
+          flags,
+          Math.round(p.powerEnergy || 0),
+          r1(p.runCycle),
+          r2(p.kickChargeTime)
+        ];
       }),
-      ball: this.state.ball ? {
-        x: r2(this.state.ball.x), y: r2(this.state.ball.y),
-        vx: r1(this.state.ball.vx), vy: r1(this.state.ball.vy),
-        z: r1(this.state.ball.z), vz: r1(this.state.ball.vz),
-        owner: this.state.ball.owner ? this.state.ball.owner.index : -1,
-        passTarget: this.state.ball.passTarget ? this.state.ball.passTarget.index : -1,
-        lastTouchTeam: this.state.ball.lastTouchTeam,
-        spinAngle: r2(this.state.ball.spinAngle),
-        fireTimer: r2(this.state.ball.fireTimer),
-        meteorTimer: r2(this.state.ball.meteorTimer)
-      } : null
+      b: ball ? [
+        r2(ball.x), r2(ball.y),
+        r1(ball.vx), r1(ball.vy),
+        r1(ball.z), r1(ball.vz),
+        ball.owner ? ball.owner.index : -1,
+        r2(ball.spinAngle), r1(ball.fireTimer), r1(ball.meteorTimer)
+      ] : null
     };
+
+    if (includeMeta) {
+      snap.m = this.state.players.map(p => [
+        p.team === 'RIGHT' ? 1 : 0,
+        p.isBot ? 1 : 0,
+        p.isGoalkeeper ? 1 : 0,
+        p.isBoss ? 1 : 0,
+        p.role || 'MID',
+        p.label || '',
+        p.onlineSlot,
+        p.powerId || 'lightning_dash'
+      ]);
+    }
+
+    if (cin && cin.timer > 0) {
+      snap.cin = [
+        cin.seq, cin.kind, r1(cin.focusX), r1(cin.focusY),
+        r2(cin.targetZoom), r2(cin.duration), r2(cin.slowMo),
+        cin.title, cin.subtitle, cin.accent
+      ];
+    }
+
+    if (this.state.screen === 'GAMEOVER') {
+      snap.st = this.state.matchStats;
+      snap.mvp = this.state.mvpName || this.computeMvpName();
+    }
+
+    return snap;
   }
 
-  applySnapshot(snap, roomPlayers = null) {
-    if (!snap || !snap.players || !snap.ball) return;
+  applySnapshot(snap, roomPlayers = null, localSlot = -1) {
+    if (!snap) return;
+
+    if (snap.v === 2 && Array.isArray(snap.p)) {
+      const preset = PITCH_PRESETS[snap.pid] || PITCH_PRESETS.NORMAL;
+      this.applyPitchPreset(preset);
+
+      const prevScreen = this.state.screen;
+      const nextScreen = snap.s || this.state.screen;
+      this.state.timeRemaining = Number(snap.tr) || 0;
+      if (Array.isArray(snap.sc)) {
+        this.state.scores = { LEFT: Number(snap.sc[0]) || 0, RIGHT: Number(snap.sc[1]) || 0 };
+      }
+      this.state.lastScoringTeam = snap.ls === 1 ? 'LEFT' : (snap.ls === 2 ? 'RIGHT' : null);
+      this.state.goalText = snap.gt || '';
+      this.state.lastScorerName = snap.sn || '';
+      if (Array.isArray(snap.nr)) {
+        this.state.netRipple = { LEFT: Number(snap.nr[0]) || 0, RIGHT: Number(snap.nr[1]) || 0 };
+      }
+      this.state.screenShake = Number(snap.sh) || 0;
+      if (Number.isFinite(snap.ce)) this.state.crowdExcitement = snap.ce;
+
+      const meta = Array.isArray(snap.m) ? snap.m : null;
+      const isNewRoster = this.state.players.length !== snap.p.length;
+      if (isNewRoster) {
+        this.state.players = snap.p.map((_arr, i) => {
+          const m = meta?.[i];
+          const team = m ? (m[0] === 1 ? 'RIGHT' : 'LEFT') : (i % 2 === 0 ? 'LEFT' : 'RIGHT');
+          const slot = m ? m[6] : -1;
+          const rp = roomPlayers && slot >= 0 ? roomPlayers[String(slot)] : null;
+          return new Player(i, team, slot === localSlot ? this.config.controls[0] : null, Boolean(m?.[1]), {
+            isGoalkeeper: Boolean(m?.[2]),
+            isBoss: Boolean(m?.[3]),
+            role: m?.[4] || 'MID',
+            label: m?.[5] || (m?.[2] ? 'GK' : `J${i + 1}`),
+            onlineSlot: typeof slot === 'number' ? slot : -1,
+            outfit: rp?.outfit || {},
+            powerId: m?.[7] || rp?.powerId || 'lightning_dash'
+          });
+        });
+      } else if (meta) {
+        snap.p.forEach((_arr, i) => {
+          const p = this.state.players[i];
+          const m = meta[i];
+          if (!p || !m) return;
+          p.team = m[0] === 1 ? 'RIGHT' : 'LEFT';
+          p.isBot = Boolean(m[1]);
+          p.isGoalkeeper = Boolean(m[2]);
+          p.isBoss = Boolean(m[3]);
+          p.role = m[4] || p.role;
+          p.label = m[5] || p.label;
+          p.onlineSlot = typeof m[6] === 'number' ? m[6] : p.onlineSlot;
+          p.powerId = m[7] || p.powerId;
+          if (!p.controls && p.onlineSlot === localSlot && localSlot >= 0) {
+            p.controls = this.config.controls[0];
+          }
+        });
+      }
+
+      snap.p.forEach((arr, i) => {
+        const p = this.state.players[i];
+        if (!p || !Array.isArray(arr)) return;
+        const [x, y, vx, vy, fx, fy, flags, pwr, rc, kc] = arr;
+        if (Number.isFinite(x) && Number.isFinite(y)) {
+          if (isNewRoster || !Number.isFinite(p.netX) || prevScreen !== nextScreen) {
+            p.x = x;
+            p.y = y;
+          }
+          p.netX = x;
+          p.netY = y;
+        }
+        p.vx = Number(vx) || 0;
+        p.vy = Number(vy) || 0;
+        p.facingX = Number.isFinite(fx) ? fx : p.facingX;
+        p.facingY = Number.isFinite(fy) ? fy : p.facingY;
+        const f = Number(flags) || 0;
+        p.dashTimer = (f & 1) ? 0.12 : 0;
+        p.slideTimer = (f & 2) ? 0.12 : 0;
+        p.kickAnimTimer = (f & 4) ? 0.12 : 0;
+        p.gkSaveAnim = (f & 8) ? 0.15 : 0;
+        p.powerActiveTimer = (f & 16) ? 1 : 0;
+        p.fireShotReady = Boolean(f & 32);
+        p.magnetTimer = (f & 64) ? 1 : 0;
+        p.frozenTimer = (f & 128) ? 1 : 0;
+        p.speedBoostTimer = (f & 256) ? 1 : 0;
+        p.powerEnergy = Number.isFinite(pwr) ? pwr : p.powerEnergy;
+        p.runCycle = Number.isFinite(rc) ? rc : p.runCycle;
+        p.kickChargeTime = Number.isFinite(kc) ? kc : 0;
+        p.kickCharging = p.kickChargeTime > 0;
+      });
+
+      if (!this.state.ball) this.state.ball = new Ball(this.pitch.centerX, this.pitch.centerY);
+      if (Array.isArray(snap.b)) {
+        const [bx, by, bvx, bvy, bz, bvz, ownerIdx, spin, fireT, metT] = snap.b;
+        if (Number.isFinite(bx) && Number.isFinite(by)) {
+          if (!Number.isFinite(this.state.ball.netX) || prevScreen !== nextScreen) {
+            this.state.ball.x = bx;
+            this.state.ball.y = by;
+          }
+          this.state.ball.netX = bx;
+          this.state.ball.netY = by;
+        }
+        this.state.ball.vx = Number(bvx) || 0;
+        this.state.ball.vy = Number(bvy) || 0;
+        this.state.ball.z = Number(bz) || 0;
+        this.state.ball.vz = Number(bvz) || 0;
+        this.state.ball.owner = ownerIdx >= 0 ? this.state.players[ownerIdx] || null : null;
+        this.state.ball.spinAngle = Number(spin) || 0;
+        this.state.ball.fireTimer = Number(fireT) || 0;
+        this.state.ball.meteorTimer = Number(metT) || 0;
+      }
+
+      if (prevScreen === 'GAMEOVER' && nextScreen === 'PLAYING') {
+        this._lastAppliedCinemaSeq = 0;
+      }
+
+      if (Array.isArray(snap.cin)) {
+        const [seq, kind, fx, fy, zoom, dur, slowMo, title, sub, accent] = snap.cin;
+        if (seq > (this._lastAppliedCinemaSeq || 0)) {
+          this._lastAppliedCinemaSeq = seq;
+          triggerCinema(this.state, this.pitch, {
+            kind,
+            focusX: fx,
+            focusY: fy,
+            zoom,
+            duration: dur,
+            slowMo,
+            title,
+            subtitle: sub,
+            accent,
+            force: true
+          });
+        }
+      }
+
+      if (snap.st) this.state.matchStats = snap.st;
+      if (snap.mvp) this.state.mvpName = snap.mvp;
+
+      if (prevScreen !== nextScreen) {
+        this.setScreen(nextScreen);
+        if (nextScreen === 'GOAL') {
+          spawnGoalConfetti(this.state, this.config, this.pitch, 110);
+          launchFirework(this.state, this.config, this.pitch, this.state.lastScoringTeam);
+          sound.goalCelebration();
+        } else if (nextScreen === 'GAMEOVER') {
+          sound.whistle(true);
+          const left = this.state.scores.LEFT;
+          const right = this.state.scores.RIGHT;
+          const localPlayer = this.state.players.find(pl => !pl.isBot && pl.onlineSlot === localSlot)
+            || this.state.players.find(pl => !pl.isBot);
+          const localTeam = localPlayer?.team || 'LEFT';
+          const won = localTeam === 'RIGHT' ? right > left : left > right;
+          this.callbacks.onMatchEnd?.({
+            modeKind: this.state.modeKind,
+            storyPhase: this.storyPhase,
+            scores: { ...this.state.scores },
+            won,
+            draw: left === right,
+            mvpName: this.state.mvpName || this.computeMvpName(),
+            stats: { ...this.state.matchStats }
+          }, this);
+        }
+      }
+      this.callbacks.onHudTick?.(this);
+      return;
+    }
+
+    if (!snap.players || !snap.ball) return;
     const preset = PITCH_PRESETS[snap.pitchId] || PITCH_PRESETS.NORMAL;
     this.applyPitchPreset(preset);
 
@@ -1163,55 +1558,98 @@ export class GameEngine {
     this.callbacks.onHudTick?.(this);
   }
 
-  interpolate(dt, mpState = null) {
+  interpolate(rawDt, mpState = null) {
+    const dt = updateCinema(this.state, this.pitch, rawDt);
     updateParticles(this.state, this.pitch, dt);
-    const blend = Math.min(1, dt * 24);
+    const blend = Math.min(1, rawDt * 24);
     const isPlaying = this.state.screen === 'PLAYING';
     const c0 = this.config.controls?.[0];
+    const ball = this.state.ball;
 
     for (const p of this.state.players) {
+      const isLocalClientPlayer = isPlaying && !p.isBot && mpState?.active && p.onlineSlot === mpState.localSlot && c0;
+
       if (isPlaying && Number.isFinite(p.netX) && Number.isFinite(p.netY)) {
-        // Velocity dead-reckoning between network ticks prevents 30Hz step stutter
         p.netX = Math.max(this.pitch.left - 12, Math.min(this.pitch.right + 12, p.netX + (p.vx || 0) * dt * 0.88));
         p.netY = Math.max(this.pitch.top - 12, Math.min(this.pitch.bottom + 12, p.netY + (p.vy || 0) * dt * 0.88));
       }
 
-      if (Number.isFinite(p.netX) && Number.isFinite(p.netY)) {
-        const dist = Math.hypot(p.netX - p.x, p.netY - p.y);
-        if (dist > 140) {
-          p.x = p.netX;
-          p.y = p.netY;
+      if (isLocalClientPlayer && p.stunTimer <= 0 && p.recoveryTimer <= 0 && p.slideTimer <= 0) {
+        // Real client-side movement prediction + soft reconciliation (0ms feel on LAN/Online)
+        let lx = 0;
+        let ly = 0;
+        if (this.keysDown.has(c0.left) || this.keysDown.has('ArrowLeft')) lx -= 1;
+        if (this.keysDown.has(c0.right) || this.keysDown.has('ArrowRight')) lx += 1;
+        if (this.keysDown.has(c0.up) || this.keysDown.has('ArrowUp')) ly -= 1;
+        if (this.keysDown.has(c0.down) || this.keysDown.has('ArrowDown')) ly += 1;
+        if (lx === 0 && ly === 0 && this.gamepadInput?.active) {
+          lx = this.gamepadInput.x;
+          ly = this.gamepadInput.y;
+        }
+        lx = Math.max(-1, Math.min(1, lx));
+        ly = Math.max(-1, Math.min(1, ly));
+
+        if (lx !== 0 || ly !== 0) {
+          const lLen = Math.hypot(lx, ly) || 1;
+          lx /= lLen;
+          ly /= lLen;
+          p.facingX = lx;
+          p.facingY = ly;
+          const accelBoost = p.speedBoostTimer > 0 ? 1.48 : (p.frozenTimer > 0 ? 0.45 : 1.0);
+          p.predVx += lx * PHYSICS.playerAccel * accelBoost * dt;
+          p.predVy += ly * PHYSICS.playerAccel * accelBoost * dt;
         } else {
-          p.x += (p.netX - p.x) * blend;
-          p.y += (p.netY - p.y) * blend;
+          const damp = Math.exp(-PHYSICS.playerFriction * dt);
+          p.predVx *= damp;
+          p.predVy *= damp;
+        }
+
+        const statusMult = (p.speedBoostTimer > 0 ? 1.46 : 1.0) * (p.frozenTimer > 0 ? 0.5 : 1.0);
+        const maxSpd = (ball?.owner === p ? PHYSICS.playerMaxSpeed * PHYSICS.ballCarrierSpeedMult : PHYSICS.playerMaxSpeed) * statusMult;
+        const pSpd = Math.hypot(p.predVx, p.predVy);
+        if (pSpd > maxSpd) {
+          p.predVx = (p.predVx / pSpd) * maxSpd;
+          p.predVy = (p.predVy / pSpd) * maxSpd;
+        }
+
+        p.x += p.predVx * dt;
+        p.y += p.predVy * dt;
+
+        if (Number.isFinite(p.netX) && Number.isFinite(p.netY)) {
+          const err = Math.hypot(p.netX - p.x, p.netY - p.y);
+          if (err > 135) {
+            p.x = p.netX;
+            p.y = p.netY;
+            p.predVx = p.vx || 0;
+            p.predVy = p.vy || 0;
+          } else {
+            const rec = (lx !== 0 || ly !== 0) ? Math.min(1, rawDt * 9) : Math.min(1, rawDt * 18);
+            p.x += (p.netX - p.x) * rec;
+            p.y += (p.netY - p.y) * rec;
+          }
+        }
+        this.constrainPlayerToPitch(p);
+      } else {
+        p.predVx = p.vx || 0;
+        p.predVy = p.vy || 0;
+        if (Number.isFinite(p.netX) && Number.isFinite(p.netY)) {
+          const dist = Math.hypot(p.netX - p.x, p.netY - p.y);
+          if (dist > 140) {
+            p.x = p.netX;
+            p.y = p.netY;
+          } else {
+            p.x += (p.netX - p.x) * blend;
+            p.y += (p.netY - p.y) * blend;
+          }
         }
       }
 
       if (isPlaying) {
-        // Zero-latency local facing feel for the remote player
-        if (!p.isBot && mpState?.active && p.onlineSlot === mpState.localSlot && c0) {
-          let lx = 0;
-          let ly = 0;
-          if (this.keysDown.has(c0.left) || this.keysDown.has('ArrowLeft')) lx -= 1;
-          if (this.keysDown.has(c0.right) || this.keysDown.has('ArrowRight')) lx += 1;
-          if (this.keysDown.has(c0.up) || this.keysDown.has('ArrowUp')) ly -= 1;
-          if (this.keysDown.has(c0.down) || this.keysDown.has('ArrowDown')) ly += 1;
-          if (lx === 0 && ly === 0 && this.gamepadInput?.active) {
-            lx = this.gamepadInput.x;
-            ly = this.gamepadInput.y;
-          }
-          if (lx !== 0 || ly !== 0) {
-            const lLen = Math.hypot(lx, ly) || 1;
-            p.facingX = lx / lLen;
-            p.facingY = ly / lLen;
-          }
-        }
-        const spd = Math.hypot(p.vx || 0, p.vy || 0);
+        const spd = isLocalClientPlayer ? Math.hypot(p.predVx || 0, p.predVy || 0) : Math.hypot(p.vx || 0, p.vy || 0);
         p.runCycle = spd > 18 && p.slideTimer <= 0 ? p.runCycle + spd * dt * 0.08 : 0;
       }
     }
 
-    const ball = this.state.ball;
     if (ball) {
       if (isPlaying && ball.owner) {
         const owner = ball.owner;
@@ -1232,8 +1670,8 @@ export class GameEngine {
           ball.x = ball.netX;
           ball.y = ball.netY;
         } else {
-          ball.x += (ball.netX - ball.x) * Math.min(1, dt * 26);
-          ball.y += (ball.netY - ball.y) * Math.min(1, dt * 26);
+          ball.x += (ball.netX - ball.x) * Math.min(1, rawDt * 26);
+          ball.y += (ball.netY - ball.y) * Math.min(1, rawDt * 26);
         }
       }
     }

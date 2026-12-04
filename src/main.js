@@ -76,15 +76,57 @@ const engine = new GameEngine({
           nextPhase: null
         };
       }
-    } else if (!multiplayer.active || multiplayer.isHost) {
-      const coins = await profileStore.recordQuickMatchReward(summary.won, summary.scores.LEFT, enrichedSummary);
+    } else {
+      const localPlayer = engine.state.players.find(p =>
+        !p.isBot && (multiplayer.active ? p.onlineSlot === multiplayer.localSlot : p.index === 0)
+      );
+      const localGoals = localPlayer?.team === 'RIGHT' ? summary.scores.RIGHT : summary.scores.LEFT;
+      const coins = await profileStore.recordQuickMatchReward(summary.won, localGoals, enrichedSummary);
       lastRewardInfo = {
-        text: `Recompensa de partido: +${coins} monedas 🪙`,
+        text: `${multiplayer.active ? 'Recompensa online' : 'Recompensa de partido'}: +${coins} monedas`,
         nextPhase: null
       };
     }
     hudCtrl?.showGameOverRewards(summary, lastRewardInfo);
     hubCtrl?.refresh();
+  }
+});
+
+let hostBgWorker = null;
+function stopHostBackgroundTicker() {
+  if (hostBgWorker) {
+    hostBgWorker.terminate();
+    hostBgWorker = null;
+  }
+}
+function startHostBackgroundTicker() {
+  if (hostBgWorker || typeof Worker === 'undefined' || typeof Blob === 'undefined') return;
+  try {
+    const blob = new Blob(['setInterval(() => postMessage(0), 16);'], { type: 'application/javascript' });
+    const url = URL.createObjectURL(blob);
+    hostBgWorker = new Worker(url);
+    URL.revokeObjectURL(url);
+    let bgLast = performance.now();
+    hostBgWorker.onmessage = () => {
+      if (!document.hidden || appView !== 'MATCH' || !multiplayer.active || !multiplayer.isHost) {
+        stopHostBackgroundTicker();
+        return;
+      }
+      const now = performance.now();
+      const dt = Math.min(0.033, Math.max(0.008, (now - bgLast) / 1000));
+      bgLast = now;
+      engine.update(dt, multiplayer);
+      multiplayer.publishSnapshot(now, engine);
+    };
+  } catch {
+    // ignore Worker creation issues
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && appView === 'MATCH' && multiplayer.active && multiplayer.isHost) {
+    startHostBackgroundTicker();
+  } else {
+    stopHostBackgroundTicker();
   }
 });
 
@@ -124,6 +166,7 @@ function openLogoutConfirm() {
 
 function setAppView(next) {
   appView = next;
+  if (next !== 'MATCH') stopHostBackgroundTicker();
   authContainer.classList.toggle('hidden', next !== 'AUTH');
   hubContainer.classList.toggle('hidden', next !== 'HUB');
   if (next === 'HUB') hubCtrl?.refresh();
@@ -257,7 +300,7 @@ multiplayer.attachEngineHooks({
       else if (['kick', 'dash', 'slide', 'power'].includes(action)) engine.triggerAction(player, action);
     }
   },
-  onRemoteSnapshot: (snap, players) => engine.applySnapshot(snap, players)
+  onRemoteSnapshot: (snap, players) => engine.applySnapshot(snap, players, multiplayer.localSlot)
 });
 
 multiplayer.onChange(() => {
@@ -312,6 +355,7 @@ window.addEventListener('keydown', (e) => {
   const tag = document.activeElement?.tagName || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
   if (appView !== 'MATCH') return;
+  if (e.repeat) return;
 
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
     e.preventDefault();

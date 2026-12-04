@@ -2,6 +2,33 @@
 
 Todos los cambios relevantes de **HalfBall** se documentan siguiendo [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [3.0.0] - 2026-12-03
+
+### Added
+- **Cámara de Acción Cinematográfica (`src/engine/cinema.js`)**: zoom dinámico, cámara lenta selectiva y efecto *letterbox* en poderes especiales, disparos decisivos y goles, haciendo que los demás jugadores giren hacia la jugada.
+- **Podio de Campeón y Cintillo Broadcast (`src/ui/hud.js`)**: resumen final del partido con ganador, trofeo/corona, MVP automático y estadísticas comparativas (`TIROS`, `PODERES`, `ROBOS`).
+- **Transporte LAN Ultra-Fluido (`v:2`)**: snapshots compactos por tuplas (~88% menores), Web Worker en la pestaña host cuando pasa a segundo plano (`visibilitychange`), predicción local del jugador cliente, filtrado de auto-repetición de teclas (`e.repeat`) y medición de ping RTT LAN.
+- **IA Táctica y Arquero Inteligente (`src/engine/ai.js`)**: detección de líneas de pase bloqueadas (`isPassLaneBlocked`), desplazamiento lateral del arquero para abrir ángulo al recibir presión y despeje alto abierto por banda (`lobClear`).
+
+### Changed
+- **UI Esports-Arcade Modernizada (`src/styles/tokens.css`, `src/styles/components.css`)**: tipografía `Chakra Petch` + `Outfit` con `image-rendering: pixelated` aplicado estrictamente a `<canvas>`, botones, tarjetas y HUD suavizados.
+
+## [2.4.0] - 2026-12-03
+
+### Changed
+- Controles ergonómicos mejorados (`Espacio` patear instantáneo en `keydown`, `Shift` dash, `WASD` + `Flechas` duales para P1 en modo solo/online).
+- Optimización de rendimiento con caché offscreen del estadio en `renderer.js`, caché DOM-diff en `hud.js` y presencia en vivo de equipos/miembros en salas.
+
+## [2.3.0] - 2026-12-03
+
+### Added
+- Script `pnpm run db:connect` y soporte completo de cuentas con correo electrónico, verificación, medidor de seguridad de contraseña y recuperación de clave en `authScreen.js`.
+
+## [2.2.0] - 2026-12-03
+
+### Removed
+- Eliminada la opción de Google OAuth temporal para priorizar flujo completo por correo electrónico y modo invitado con migración automática de progreso.
+
 ## [2.1.0] - 2026-12-03
 
 ### Added

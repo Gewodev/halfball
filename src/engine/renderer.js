@@ -328,10 +328,27 @@ export function renderGameFrame(canvas, engine, timeSec) {
   ctx.fillStyle = theme.stands || '#1e2238';
   ctx.fillRect(0, 0, w, h);
 
-  // Compute uniform scale so pitch + stands fill the full screen cleanly
-  const scale = Math.min(w / pitch.canvasW, h / pitch.canvasH);
-  const offsetX = Math.round((w - pitch.canvasW * scale) * 0.5);
-  const offsetY = Math.round((h - pitch.canvasH * scale) * 0.5);
+  // Compute uniform scale + optional Action-Cinema camera zoom & pan
+  const baseScale = Math.min(w / pitch.canvasW, h / pitch.canvasH);
+  const camZoom = state.cinema?.zoom > 1 ? state.cinema.zoom : 1;
+  const scale = baseScale * camZoom;
+
+  let focusX = pitch.centerX;
+  let focusY = pitch.centerY;
+  if (camZoom > 1.005 && state.cinema) {
+    const t = Math.max(0, Math.min(1, (camZoom - 1) / 0.2));
+    focusX = pitch.centerX + ((state.cinema.x || pitch.centerX) - pitch.centerX) * t;
+    focusY = pitch.centerY + ((state.cinema.y || pitch.centerY) - pitch.centerY) * t;
+  }
+
+  const rawOffX = w * 0.5 - focusX * scale;
+  const rawOffY = h * 0.5 - focusY * scale;
+  const minOffX = w - (pitch.canvasW + 140) * scale;
+  const maxOffX = 140 * scale;
+  const minOffY = h - (pitch.canvasH + 100) * scale;
+  const maxOffY = 100 * scale;
+  const offsetX = Math.round(minOffX > maxOffX ? (w - pitch.canvasW * scale) * 0.5 : Math.max(minOffX, Math.min(maxOffX, rawOffX)));
+  const offsetY = Math.round(minOffY > maxOffY ? (h - pitch.canvasH * scale) * 0.5 : Math.max(minOffY, Math.min(maxOffY, rawOffY)));
 
   ctx.save();
   ctx.translate(offsetX, offsetY);
@@ -483,9 +500,34 @@ export function renderGameFrame(canvas, engine, timeSec) {
 
     if (p.powerActiveTimer > 0 || p.fireShotReady || p.magnetTimer > 0 || p.speedBoostTimer > 0) {
       const pwr = getPowerById(p.powerId);
+      ctx.save();
       ctx.strokeStyle = pwr.color;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(Math.round(p.x - 16), Math.round(p.y - 24), 32, 40);
+      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = 0.72 + Math.sin(timeSec * 8) * 0.22;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y + 8, 20, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (p.magnetTimer > 0 && state.ball && !state.ball.owner) {
+        ctx.strokeStyle = '#c084fc';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(state.ball.x, state.ball.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (p.speedBoostTimer > 0 && Math.hypot(p.vx, p.vy) > 40) {
+        const len = Math.hypot(p.vx, p.vy) || 1;
+        const bx = -p.vx / len;
+        const by = -p.vy / len;
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(Math.round(p.x + bx * 14 - 2), Math.round(p.y + by * 14 - 6), 5, 3);
+        ctx.fillRect(Math.round(p.x + bx * 20 - 2), Math.round(p.y + by * 20 + 2), 4, 3);
+      }
+      ctx.restore();
     }
   }
 
@@ -513,17 +555,21 @@ export function renderGameFrame(canvas, engine, timeSec) {
       });
 
       if (p.frozenTimer > 0) {
-        ctx.fillStyle = 'rgba(103, 232, 249, 0.45)';
+        ctx.fillStyle = 'rgba(103, 232, 249, 0.36)';
         ctx.fillRect(Math.round(p.x - 13), Math.round(p.y - 21), 26, 35);
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(Math.round(p.x - 14), Math.round(p.y - 22), 28, 37);
       }
 
-      // Label + Power/Dash bars
+      // Label + Role Tag
+      const displayLabel = p.isBoss ? `★ ${p.label}` : p.label;
       ctx.font = 'bold 9px "Courier New", monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#090d1a';
-      ctx.fillText(p.label, Math.round(p.x + 1), Math.round(p.y - 25));
-      ctx.fillStyle = p.isBoss ? '#facc15' : (!p.isBot ? '#ffe066' : '#ffffff');
-      ctx.fillText(p.label, Math.round(p.x), Math.round(p.y - 26));
+      ctx.fillText(displayLabel, Math.round(p.x + 1), Math.round(p.y - 25));
+      ctx.fillStyle = p.isBoss ? '#facc15' : (!p.isBot ? '#ffe066' : (p.isGoalkeeper ? '#ffd43b' : '#ffffff'));
+      ctx.fillText(displayLabel, Math.round(p.x), Math.round(p.y - 26));
 
       if (p.kickCharging || p.kickChargeTime > 0) {
         const chargeRatio = Math.min(1, Math.max(0, (p.kickChargeTime || 0) / 0.72));
@@ -585,6 +631,35 @@ export function renderGameFrame(canvas, engine, timeSec) {
   }
 
   ctx.restore();
+
+  // 10. Action-Cinema Speed Lines & Letterbox framing (Screen Space)
+  if (state.cinema) {
+    if (state.cinema.timer > 0 && state.cinema.slowMo < 0.75) {
+      ctx.save();
+      ctx.strokeStyle = state.cinema.accent || '#ffd166';
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 2;
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      for (let i = 0; i < 16; i++) {
+        const ang = (Math.PI * 2 * i) / 16 + timeSec * 0.9;
+        const innerR = Math.min(w, h) * 0.36;
+        const outerR = Math.max(w, h) * 0.68;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * innerR, cy + Math.sin(ang) * innerR);
+        ctx.lineTo(cx + Math.cos(ang) * outerR, cy + Math.sin(ang) * outerR);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (state.cinema.letterbox > 0.02) {
+      const barH = Math.round(state.cinema.letterbox * Math.min(36, h * 0.07));
+      ctx.fillStyle = 'rgba(5, 7, 15, 0.9)';
+      ctx.fillRect(0, 0, w, barH);
+      ctx.fillRect(0, h - barH, w, barH);
+    }
+  }
 }
 
 function drawGoalNet(ctx, pitch, side, ripple) {

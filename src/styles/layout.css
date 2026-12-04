@@ -245,11 +245,12 @@
 }
 
 .hub-avatar-mini {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   background: var(--panel-dark);
-  border: 3px solid var(--frame-gold);
-  box-shadow: 0 0 0 2px var(--outline-black);
+  border: 2px solid var(--frame-gold);
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -337,8 +338,9 @@
   background:
     radial-gradient(circle at 50% 42%, rgba(255, 224, 102, 0.16), transparent 62%),
     linear-gradient(180deg, #16203d 0%, #1d2e4e 58%, #215732 58%, #184225 100%);
-  border: 3px solid var(--outline-black);
-  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -401,15 +403,15 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 16px 18px;
+  padding: 18px 20px;
   cursor: pointer;
   overflow: hidden;
-  transition: transform 0.12s steps(2), filter 0.12s steps(2);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease, box-shadow 0.16s ease;
 }
 
 .mode-card:hover {
-  transform: translateY(-3px);
-  filter: brightness(1.07);
+  transform: translateY(-4px);
+  filter: brightness(1.08);
 }
 
 .mode-card:active {

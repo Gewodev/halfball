@@ -22,7 +22,8 @@ const SVG_MAP = {
   refresh: `<path d="M8 2a6 6 0 105.6 8h-2.1A4 4 0 118 4c1.1 0 2.1.4 2.8 1.2L9 7h5V2l-1.8 1.8A6 6 0 008 2z"/>`,
   copy: `<path d="M5 2h8v10H5V2zm-2 3h1v8h7v1H3V5z"/>`,
   mail: `<path d="M2 3h12v10H2V3zm2 2v.4l4 2.7 4-2.7V5H4zm8 2.4l-4 2.7-4-2.7V11h8V7.4z"/>`,
-  shield: `<path d="M8 1l6 2v4c0 3.8-2.5 6.8-6 8-3.5-1.2-6-4.2-6-8V3l6-2zm-1 9.5L11.5 6 10 4.5 7 7.5 5.5 6 4 7.5l3 3z"/>`
+  shield: `<path d="M8 1l6 2v4c0 3.8-2.5 6.8-6 8-3.5-1.2-6-4.2-6-8V3l6-2zm-1 9.5L11.5 6 10 4.5 7 7.5 5.5 6 4 7.5l3 3z"/>`,
+  crown: `<path d="M2 12h12v2H2v-2zm0-1L1 5l4 3 3-5 3 5 4-3-1 6H2z"/>`
 };
 
 export function icon(name, size = 16, color = 'currentColor') {

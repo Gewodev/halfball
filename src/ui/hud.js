@@ -51,6 +51,16 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
     <!-- COMPACT IN-GAME CONTROLS HINT STRIP -->
     <div id="hud-controls-strip" class="px-panel hud-controls-strip hidden"></div>
 
+    <!-- ACTION-CINEMA BROADCAST BANNER -->
+    <div id="hud-cinema-banner" class="cinema-banner hidden">
+      <div id="cinema-accent-bar" class="cinema-accent-bar"></div>
+      <div class="cinema-copy">
+        <div id="cinema-kicker" class="cinema-kicker">MOMENTO DECISIVO</div>
+        <div id="cinema-headline" class="cinema-headline">CÁMARA DE ACCIÓN</div>
+        <div id="cinema-sub" class="cinema-sub"></div>
+      </div>
+    </div>
+
     <!-- GOAL OVERLAY -->
     <div id="hud-goal-overlay" class="goal-banner-layer hidden">
       <div class="goal-text-big">¡GOOOOL!</div>
@@ -60,38 +70,62 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
     <!-- KICKOFF OVERLAY -->
     <div id="hud-kickoff-overlay" class="kickoff-layer hidden">
       <button id="hud-btn-kickoff" class="px-btn px-btn-green px-btn-lg" type="button">SAQUE INICIAL (KICK OFF)</button>
-      <div style="font-size:12px;color:#fff;text-shadow:2px 2px 0 #000;">Pulsa ESPACIO o haz clic para reanudar</div>
+      <div style="font-size:12px;color:#fff;text-shadow:0 2px 6px rgba(0,0,0,0.8);">Pulsa ESPACIO o haz clic para reanudar</div>
     </div>
 
     <!-- PAUSE OVERLAY -->
     <div id="hud-pause-overlay" class="modal-backdrop hidden">
-      <div class="px-panel" style="width:360px;padding:20px;display:flex;flex-direction:column;gap:10px;text-align:center;">
-        <div style="font-family:var(--font-display);font-size:16px;color:var(--frame-gold);margin-bottom:6px;">PARTIDO EN PAUSA</div>
+      <div class="px-panel" style="width:360px;padding:22px;display:flex;flex-direction:column;gap:10px;text-align:center;">
+        <div style="font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--frame-gold);margin-bottom:4px;">PARTIDO EN PAUSA</div>
         <button id="pause-resume" class="px-btn px-btn-green" type="button">REANUDAR</button>
         <button id="pause-restart" class="px-btn px-btn-gold" type="button">REINICIAR PARTIDO</button>
         <button id="pause-exit" class="px-btn px-btn-red" type="button">SALIR AL HUB</button>
       </div>
     </div>
 
-    <!-- GAME OVER OVERLAY -->
+    <!-- CHAMPIONSHIP WINNER PODIUM OVERLAY -->
     <div id="hud-gameover-overlay" class="modal-backdrop hidden">
-      <div class="px-panel" style="width:min(460px,94vw);padding:22px;display:flex;flex-direction:column;gap:14px;text-align:center;">
-        <div id="go-title" style="font-family:var(--font-display);font-size:18px;color:var(--frame-gold);">¡VICTORIA!</div>
-        <div class="px-subcard" style="display:flex;align-items:center;justify-content:space-around;">
-          <div>
-            <div id="go-l-name" style="font-size:11px;">AZUL</div>
-            <div id="go-l-score" style="font-family:var(--font-display);font-size:28px;color:var(--frame-gold);margin-top:4px;">0</div>
+      <div class="px-panel winner-podium">
+        <div id="go-crest" class="winner-crest-wrap">${icon('crown', 30, '#ffd166')}</div>
+        <div id="go-title" class="winner-title">¡CAMPEÓN DEL ESTADIO!</div>
+        <div id="go-subtitle" class="winner-subtitle">RESUMEN OFICIAL DEL ENCUENTRO</div>
+
+        <div class="px-subcard winner-score-stage">
+          <div class="winner-team-col">
+            <span id="go-l-name" class="winner-team-name">AZUL</span>
+            <span id="go-l-score" class="winner-team-score">0</span>
           </div>
-          <span style="font-size:20px;">-</span>
-          <div>
-            <div id="go-r-name" style="font-size:11px;">ROJO</div>
-            <div id="go-r-score" style="font-family:var(--font-display);font-size:28px;color:var(--frame-gold);margin-top:4px;">0</div>
+          <span class="winner-vs-pill">FINAL</span>
+          <div class="winner-team-col">
+            <span id="go-r-name" class="winner-team-name">ROJO</span>
+            <span id="go-r-score" class="winner-team-score">0</span>
           </div>
         </div>
-        <div id="go-rewards-box" class="px-panel-parchment hidden" style="padding:10px;font-size:11px;font-weight:700;"></div>
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          <button id="go-next-story" class="px-btn px-btn-gold hidden" type="button">SIGUIENTE FASE HISTORIA</button>
-          <button id="go-play-again" class="px-btn px-btn-green" type="button">JUGAR DE NUEVO</button>
+
+        <div class="winner-mvp-row">
+          <span id="go-mvp-badge" class="px-badge px-badge-gold">${icon('star', 13, '#ffe066')} MVP DEL PARTIDO: —</span>
+        </div>
+
+        <div class="winner-stats-grid">
+          <div class="winner-stat-cell">
+            <span class="winner-stat-label">TIROS</span>
+            <span id="go-stat-shots" class="winner-stat-val">0 - 0</span>
+          </div>
+          <div class="winner-stat-cell">
+            <span class="winner-stat-label">PODERES</span>
+            <span id="go-stat-powers" class="winner-stat-val">0 - 0</span>
+          </div>
+          <div class="winner-stat-cell">
+            <span class="winner-stat-label">ROBOS</span>
+            <span id="go-stat-steals" class="winner-stat-val">0 - 0</span>
+          </div>
+        </div>
+
+        <div id="go-rewards-box" class="px-panel-parchment hidden" style="padding:10px 12px;font-size:12px;font-weight:700;"></div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:2px;">
+          <button id="go-next-story" class="px-btn px-btn-gold px-btn-lg hidden" type="button">SIGUIENTE FASE</button>
+          <button id="go-play-again" class="px-btn px-btn-green" type="button">REVANCHA</button>
           <button id="go-back-hub" class="px-btn px-btn-slate" type="button">VOLVER AL HUB</button>
         </div>
       </div>
@@ -128,6 +162,11 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
     modeTag: el('hud-mode-tag'),
     rosterTag: el('hud-roster-tag'),
     netTag: el('hud-net-tag'),
+    cinemaBanner: el('hud-cinema-banner'),
+    cinemaAccentBar: el('cinema-accent-bar'),
+    cinemaKicker: el('cinema-kicker'),
+    cinemaHeadline: el('cinema-headline'),
+    cinemaSub: el('cinema-sub'),
     goalOverlay: el('hud-goal-overlay'),
     goalSub: el('hud-goal-sub'),
     kickoffOverlay: el('hud-kickoff-overlay'),
@@ -177,7 +216,30 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
     if (!inMatch) {
       setToggle('pwrHide', nodes.powerDock, 'hidden', true);
       setToggle('stripHide', nodes.ctrlStrip, 'hidden', true);
+      setToggle('cinemaHide', nodes.cinemaBanner, 'hidden', true);
       return;
+    }
+
+    const cin = engine.state.cinema;
+    const showCinema = Boolean(inMatch && scr !== 'GAMEOVER' && scr !== 'GOAL' && cin?.active && cin?.title);
+    setToggle('cinemaHide', nodes.cinemaBanner, 'hidden', !showCinema);
+    if (showCinema) {
+      const cinemaKey = `${cin.seq || 0}|${cin.kind}|${cin.title}|${cin.subtitle}|${cin.accent}`;
+      if (cache.cinemaKey !== cinemaKey) {
+        cache.cinemaKey = cinemaKey;
+        const kickerMap = {
+          power: 'PODER ESPECIAL ACTIVO',
+          shot: 'DISPARO DECISIVO',
+          save: 'ATAJADA AL LÍMITE',
+          goal: 'CÁMARA DE GOL'
+        };
+        nodes.cinemaKicker.textContent = kickerMap[cin.kind] || 'MOMENTO DECISIVO';
+        nodes.cinemaHeadline.textContent = cin.title;
+        nodes.cinemaSub.textContent = cin.subtitle || '';
+        nodes.cinemaSub.classList.toggle('hidden', !cin.subtitle);
+        nodes.cinemaAccentBar.style.background = cin.accent || 'var(--frame-gold)';
+        nodes.cinemaAccentBar.style.boxShadow = `0 0 12px ${cin.accent || 'rgba(255, 209, 102, 0.7)'}`;
+      }
     }
 
     const t1 = TEAM_PALETTE[engine.config.team1ColorIndex] || TEAM_PALETTE[0];
@@ -295,7 +357,33 @@ export function mountHud(container, engine, uiPrefs, callbacks) {
     el('go-r-name').textContent = engine.storyPhase ? engine.storyPhase.bossName.toUpperCase() : t2.name;
     el('go-l-score').textContent = summary.scores.LEFT;
     el('go-r-score').textContent = summary.scores.RIGHT;
-    el('go-title').textContent = summary.draw ? '¡EMPATE!' : (summary.won ? '¡VICTORIA!' : 'DERROTA');
+
+    const crestEl = el('go-crest');
+    const titleEl = el('go-title');
+    const subEl = el('go-subtitle');
+    if (summary.draw) {
+      titleEl.textContent = 'EMPATE EN CANCHA';
+      crestEl.innerHTML = icon('trophy', 28, '#66e3f4');
+    } else if (summary.won) {
+      titleEl.textContent = summary.modeKind === 'STORY' ? '¡CAMPEÓN DEL ESTADIO!' : '¡VICTORIA DECISIVA!';
+      crestEl.innerHTML = icon('crown', 30, '#ffd166');
+    } else {
+      titleEl.textContent = 'FIN DEL PARTIDO';
+      crestEl.innerHTML = icon('shield', 28, '#94a3b8');
+    }
+
+    subEl.textContent = summary.storyPhase
+      ? `${summary.storyPhase.code} · ${summary.storyPhase.title.toUpperCase()}`
+      : (summary.modeKind === 'MULTIPLAYER' ? 'PARTIDO ONLINE / LAN FINALIZADO' : 'PARTIDO DE EXHIBICIÓN FINALIZADO');
+
+    const mvpEl = el('go-mvp-badge');
+    mvpEl.innerHTML = `${icon('star', 13, '#ffe066')} MVP DEL PARTIDO: <span id="go-mvp-name"></span>`;
+    el('go-mvp-name').textContent = summary.mvpName || '—';
+
+    const st = summary.stats || {};
+    el('go-stat-shots').textContent = `${st.shotsL ?? 0} - ${st.shotsR ?? 0}`;
+    el('go-stat-powers').textContent = `${st.powersL ?? 0} - ${st.powersR ?? 0}`;
+    el('go-stat-steals').textContent = `${st.stealsL ?? 0} - ${st.stealsR ?? 0}`;
 
     const box = el('go-rewards-box');
     const nextBtn = el('go-next-story');

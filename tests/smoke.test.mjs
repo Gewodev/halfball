@@ -15,6 +15,9 @@ import {
 import { BOOTS_CATALOG, JERSEY_CATALOG, resolveOutfitVisuals } from '../src/data/cosmetics.js';
 import { PACKS_CATALOG, POWERS_CATALOG, REDEEM_CODES } from '../src/data/powers.js';
 import { STORY_PHASES } from '../src/data/story.js';
+import { isPassLaneBlocked, updateGoalkeeperAI } from '../src/engine/ai.js';
+import { triggerCinema, updateCinema } from '../src/engine/cinema.js';
+import { Ball, Player } from '../src/engine/entities.js';
 import { assignFormationSpawns, buildMatchRoster, getSquadStats } from '../src/engine/formations.js';
 import { getConnectedGamepadName, pollGamepad } from '../src/engine/gamepad.js';
 import { GameEngine } from '../src/engine/simulation.js';
@@ -240,4 +243,143 @@ test('ergonomic Space kick, dual Arrow+WASD 1P movement, and velocity interpolat
   const beforeInterp = p1.x;
   engine.interpolate(0.03, null);
   assert.ok(p1.x > beforeInterp && p1.netX > beforeInterp, 'Client interpolation must extrapolate smoothly with velocity');
+});
+
+test('compact v2 snapshots fit cleanly under 1400 bytes and roundtrip game state', () => {
+  const host = new GameEngine();
+  host.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: { p2Mode: 'OFF', team1Bots: 2, team2Bots: 2, withGoalkeeper: true }
+  });
+  host.state.scores.LEFT = 3;
+  host.state.scores.RIGHT = 1;
+  triggerCinema(host.state, host.pitch, {
+    kind: 'shot',
+    focusX: 620,
+    focusY: 317,
+    actor: host.state.players[0],
+    title: 'REMATE LETAL',
+    subtitle: 'AZUL'
+  });
+
+  const snap = host.serializeSnapshot(123456, true);
+  const bytes = Buffer.byteLength(JSON.stringify(snap), 'utf8');
+  assert.equal(snap.v, 2);
+  assert.equal(snap.p.length, 7);
+  assert.ok(Array.isArray(snap.b));
+  assert.ok(bytes < 1400, `Expected compact v:2 7-player snapshot < 1400 bytes, got ${bytes}`);
+
+  const client = new GameEngine();
+  client.applySnapshot(snap, null, 0);
+  assert.equal(client.state.players.length, 7);
+  assert.equal(client.state.scores.LEFT, 3);
+  assert.equal(client.state.scores.RIGHT, 1);
+  assert.equal(client.state.cinema.active, true);
+  assert.equal(client.state.cinema.title, 'REMATE LETAL');
+});
+
+test('isPassLaneBlocked and smart goalkeeper sidestep / wing lobClear avoid attackers', () => {
+  const blockers = [{ x: 200, y: 300 }];
+  assert.equal(isPassLaneBlocked(100, 300, 320, 300, blockers, 36), true);
+  assert.equal(isPassLaneBlocked(100, 300, 320, 440, blockers, 36), false);
+
+  const pitch = { ...PITCH_PRESETS.NORMAL };
+  const gk = new Player(0, 'LEFT', null, true, { isGoalkeeper: true, role: 'GK' });
+  gk.x = pitch.left + 26;
+  gk.y = pitch.centerY;
+
+  const mate = new Player(1, 'LEFT', null, true, { role: 'MID' });
+  mate.x = pitch.left + 220;
+  mate.y = pitch.centerY;
+
+  const presser = new Player(2, 'RIGHT', null, true, { role: 'FWD' });
+  presser.x = gk.x + 48;
+  presser.y = gk.y + 4;
+
+  const ball = new Ball(gk.x, gk.y);
+  ball.owner = gk;
+  gk.gkHoldTimer = 0.9;
+  gk.kickCooldown = 0;
+
+  const state = {
+    players: [gk, mate, presser],
+    ball,
+    particles: []
+  };
+
+  let firedAction = null;
+  updateGoalkeeperAI(gk, state, pitch, { botDifficulty: 'MEDIUM' }, 0.016, (_p, act) => {
+    firedAction = act;
+  });
+
+  assert.ok(gk.aiMoveY !== 0, 'GK should sidestep vertically when an opponent presses closely');
+  assert.equal(firedAction, 'kick');
+  assert.equal(gk.lobClear, true, 'GK must set lobClear when direct pass lane is blocked');
+
+  const engine = new GameEngine();
+  engine.startMatch({
+    modeKind: 'LOCAL',
+    matchConfig: { p2Mode: 'OFF', team1Bots: 1, team2Bots: 1, withGoalkeeper: true }
+  });
+  const engineGk = engine.state.players.find(p => p.team === 'LEFT' && p.isGoalkeeper);
+  const engineMate = engine.state.players.find(p => p.team === 'LEFT' && !p.isGoalkeeper);
+  const engineOpp = engine.state.players.find(p => p.team === 'RIGHT' && !p.isGoalkeeper);
+  engineGk.x = engine.pitch.left + 24;
+  engineGk.y = engine.pitch.centerY;
+  engineMate.x = engineGk.x + 210;
+  engineMate.y = engineGk.y;
+  engineOpp.x = engineGk.x + 45;
+  engineOpp.y = engineGk.y;
+  engine.state.ball.owner = engineGk;
+  engineGk.gkHoldTimer = 0.95;
+  engineGk.kickCooldown = 0;
+
+  engine.update(0.02, null);
+  assert.equal(engine.state.ball.owner, null);
+  assert.ok(engine.state.ball.vz >= 180, `Expected high clearance arc vz >= 180, got ${engine.state.ball.vz}`);
+});
+
+test('triggerCinema enforces cooldown, aims bystanders toward action, and scales time', () => {
+  const pitch = { ...PITCH_PRESETS.NORMAL };
+  const actor = new Player(0, 'LEFT', null, false);
+  actor.x = 580;
+  actor.y = 240;
+
+  const bystander = new Player(1, 'RIGHT', null, true);
+  bystander.x = 280;
+  bystander.y = 340;
+  bystander.facingX = -1;
+  bystander.facingY = 0;
+
+  const state = {
+    players: [actor, bystander],
+    cinema: null
+  };
+
+  const first = triggerCinema(state, pitch, {
+    kind: 'power',
+    actor,
+    focusX: 580,
+    focusY: 240,
+    zoom: 1.25,
+    slowMo: 0.35,
+    duration: 0.6,
+    title: 'IMPACTO SOLAR'
+  });
+
+  assert.equal(first, true);
+  assert.equal(state.cinema.active, true);
+  assert.ok(bystander.facingX > 0.7, 'Bystanders should rotate to face decisive plays');
+
+  const secondBlocked = triggerCinema(state, pitch, {
+    kind: 'shot',
+    actor,
+    focusX: 600,
+    focusY: 260,
+    title: 'OTRO TIRO'
+  });
+  assert.equal(secondBlocked, false, 'Non-forced cinema must respect cooldown');
+
+  const scaledDt = updateCinema(state, pitch, 0.04);
+  assert.ok(scaledDt > 0 && scaledDt < 0.02, `Expected slow-mo scaled dt < 0.02, got ${scaledDt}`);
 });

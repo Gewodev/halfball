@@ -184,11 +184,19 @@ class MultiplayerManager {
       this.roomCode = msg.code;
       this.localSlot = msg.slot;
       this.applyRoomStateObj(msg.room);
+      this.startLanPing();
       this.emit();
+    } else if (msg.type === 'LAN_PING' && this.active && this.isHost && msg.code === this.roomCode) {
+      lanChannel.send({ type: 'LAN_PONG', code: this.roomCode, to: msg.sender, t: msg.t });
+    } else if (msg.type === 'LAN_PONG' && msg.to === lanChannel.clientId && msg.code === this.roomCode) {
+      const rtt = Math.max(1, Math.round((Date.now() - (msg.t || Date.now())) * 0.5));
+      this.latencyMs = this.latencyMs ? Math.round(this.latencyMs * 0.65 + rtt * 0.35) : rtt;
     } else if (msg.type === 'ROOM_STATE' && this.active && !this.isHost && msg.code === this.roomCode) {
       const prevStatus = this.roomStatus;
       this.applyRoomStateObj(msg.room);
       if (prevStatus !== 'playing' && this.roomStatus === 'playing') {
+        this.lastInputDir = '';
+        this.remoteInputs = {};
         this.engineHooks?.onRemoteMatchStart?.(this);
       }
       this.emit();
@@ -615,9 +623,21 @@ class MultiplayerManager {
     }
   }
 
+  startLanPing() {
+    if (this.pingTimer) clearInterval(this.pingTimer);
+    this.pingTimer = setInterval(() => {
+      if (this.active && !this.isHost && this.transport === 'lan') {
+        lanChannel.send({ type: 'LAN_PING', code: this.roomCode, t: Date.now() });
+      }
+    }, 2000);
+  }
+
   async startMatch() {
     if (!this.active || !this.isHost) return;
     this.roomStatus = 'playing';
+    this.lastInputDir = '';
+    this.remoteInputs = {};
+    this.lastSnapshotAt = 0;
     if (this.transport === 'colyseus' && this.colyseusRoom) {
       this.colyseusRoom.send('start_match');
     } else if (this.transport === 'lan') {
@@ -687,11 +707,11 @@ class MultiplayerManager {
     }
   }
 
-  publishSnapshot(timestamp, engine) {
-    const minInterval = this.transport === 'lan' ? 15 : (this.transport === 'colyseus' ? 22 : 34);
-    if (!this.active || !this.isHost || timestamp - this.lastSnapshotAt < minInterval) return;
+  publishSnapshot(timestamp, engine, forceMeta = false) {
+    const minInterval = this.transport === 'lan' ? 16 : (this.transport === 'colyseus' ? 20 : 45);
+    if (!this.active || !this.isHost || (!forceMeta && timestamp - this.lastSnapshotAt < minInterval)) return;
     this.lastSnapshotAt = timestamp;
-    const snap = engine.serializeSnapshot(Date.now());
+    const snap = engine.serializeSnapshot(Date.now(), forceMeta);
 
     if (this.transport === 'colyseus' && this.colyseusRoom) {
       this.colyseusRoom.send('snapshot', snap);
@@ -744,6 +764,8 @@ class MultiplayerManager {
     this.roomStatus = 'lobby';
     this.remoteInputs = {};
     this.lastActionSeq = {};
+    this.lastInputDir = '';
+    this.lastSnapshotAt = 0;
     this.latencyMs = 0;
     if (notify) this.emit();
   }
