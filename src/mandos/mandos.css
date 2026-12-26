@@ -1,0 +1,44 @@
+#home {
+  display: grid;
+  grid-template-columns: minmax(300px, 390px) minmax(400px, 520px);
+  place-content: safe center;
+  align-items: safe center;
+  gap: 6vw;
+  padding: 28px;
+  overflow: auto;
+  background: linear-gradient(100deg, #070b1c66, #070b1caa);
+}
+#home .auth-title { font-size: clamp(48px, 6vw, 78px); margin-bottom: 16px; }
+#home .auth-hero > :is(button, details) { width: 100%; padding: 16px; font-size: 16px; }
+#phones { display: grid; gap: 16px; padding: 24px; }
+#phones h2 { font: bold 23px var(--font-pixel); color: var(--frame-gold); text-transform: uppercase; }
+#phones p { color: var(--text-soft); font-size: 14px; line-height: 1.45; }
+#phones .guide { padding-top: 12px; border-top: 2px solid var(--panel-slate-hi); }
+#phones #status { color: var(--sky-hi); font-weight: bold; }
+#status:empty, #options:empty { display: none; }
+#seats, #bindings { display: grid; gap: 10px; }
+#seats .px-subcard, #bindings div, #options, #invite:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#seats strong { font: bold 16px var(--font-pixel); }
+#seats small { display: block; margin-top: 4px; }
+#options { flex-wrap: wrap; }
+#qr { padding: 12px; background: white; image-rendering: pixelated; }
+#phones #code { margin-top: 8px; font: bold 15px var(--font-pixel); color: var(--frame-gold); }
+#devices { margin: auto; width: min(520px, 96vw); background: transparent; border: none; color: white; }
+#devices::backdrop { background: #060818c9; }
+#devices form { margin: 12px; text-align: center; }
+#manage { position: absolute; z-index: 31; right: 16px; top: 86px; background: var(--panel-dark); }
+#keyboard summary { cursor: pointer; }
+#bindings { margin: 14px 0; font-size: 13px; }
+#bindings span { flex: 1; }
+#bindings button { min-width: 30%; }
+@media (max-width: 790px) {
+  #home { grid-template-columns: minmax(0, 500px); padding: 14px; }
+  #phones { padding: 14px; }
+  #invite:not([hidden]) { flex-direction: column; }
+  #seats .px-subcard { flex-wrap: wrap; }
+}

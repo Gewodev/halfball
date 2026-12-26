@@ -1,11 +1,10 @@
 import { GAME_MODES, TEAM_PALETTE, formatKeyCode } from '../data/constants.js';
 import { getPowerById } from '../data/powers.js';
 import { getConnectedGamepadName } from '../engine/gamepad.js';
-import { multiplayer } from '../services/multiplayer.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
 
-export function mountHud(container, engine, uiPrefs, callbacks) {
+export function mountHud(container, engine, uiPrefs, callbacks, multiplayer = { active: false }) {
   container.innerHTML = `
     <!-- TOP FULL-WIDTH SCOREBOARD HUD -->
     <div id="match-hud" class="px-panel game-hud hidden">

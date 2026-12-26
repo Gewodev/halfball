@@ -285,7 +285,7 @@ hudCtrl = mountHud(hudContainer, engine, uiPrefs, {
     engine.setScreen('IDLE');
     setAppView('HUB');
   }
-});
+}, multiplayer);
 
 multiplayer.attachEngineHooks({
   onRemoteMatchStart: () => startMultiplayerMatch(),
@@ -339,6 +339,7 @@ hubCtrl = mountHubScreen(hubContainer, {
     onClose: () => hubCtrl.refresh()
   }),
   onOpenTwoPlayer: () => openTwoPlayerModal(modalRoot, engine.config, {
+    profile: profileStore.activeProfile,
     onStartMatch: startLocalMatch,
     onClose: () => hubCtrl.refresh()
   }),

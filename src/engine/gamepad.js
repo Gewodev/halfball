@@ -70,7 +70,7 @@ export function pollGamepad(engine, multiplayer, { onKickoff, onTogglePause } = 
   lastStickActive = isStickActive;
 
   const localPlayer = engine.state.players.find(p =>
-    !p.isBot && (multiplayer?.active ? p.onlineSlot === multiplayer.localSlot : p.index === 0)
+    !p.isBot && (multiplayer?.active ? p.onlineSlot === multiplayer.localSlot : p.index === (engine.localPadIndex ?? 0))
   );
 
   const justPressed = (idx) => Boolean(activePad.buttons?.[idx]?.pressed) && !prevButtons[idx];
