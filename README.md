@@ -83,6 +83,27 @@ Consulta [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y [docs/API.md](docs/API.m
 
 ---
 
+### Mandos móviles para partidos locales (opcional)
+
+Quien organiza una partida en su laptop puede preparar una página independiente para **Partido local** y **2 Jugadores (Misma Laptop)**. Usa el motor, los menús de partido y los controles de HalfBall sin cuentas, progreso ni modos de red. La portada y la compilación habitual siguen igual.
+
+Usa Git, Node.js y un clon de [Controller+ SDK v0.40.5](https://github.com/controller-plus/sdk/tree/35e3a4132e9a8eced61333e1b179463ba9e55c09) en `../sdk`. Desde la raíz de HalfBall prepara los archivos y sírvelos, por ejemplo con Python 3. Si también usas Vite, compila primero el juego habitual porque Vite limpia `dist`.
+
+```bash
+node scripts/build-mandos.mjs ../sdk
+python3 -m http.server 4318 --bind 127.0.0.1 --directory dist/mandos
+```
+
+1. Abre `http://127.0.0.1:4318/mandos.html` en la laptop. Puedes jugar directamente con teclado, PAD táctil o mando físico. En **Teclado y mando físico** puedes reasignar teclas y elegir qué jugador usa el mando en 2P.
+2. Para usar un móvil pulsa **Conectar J1** o **Conectar J2**. Escanea el QR de la laptop y elige **Join in your browser**. También puedes usar **ENTER CODE** si aparece un código. Puedes omitir el nombre. Repite para el otro jugador. Comprueba el número, la letra del mando y el color en ambas pantallas.
+3. Elige el partido. En 1P solo juega J1. Apunta con la palanca, toca **TIRO** para pasar o robar y mantén y suelta para cargar y rematar. **START** pausa. En **Móviles** puedes recuperar, intercambiar o desconectar mandos. Tras un corte vuelve desde el mismo navegador mientras se conserve tu plaza. **Revancha** mantiene los mandos y salir del partido cierra la sala.
+
+**Conexión y distribución.** Al pulsar Conectar se cargan los módulos locales `relay-host.mjs` y `surface.mjs` y sus importaciones. Controller+ crea la sala en `https://controller.plus/relay/api/rooms` y retransmite entradas, menús y confirmaciones por WebSocket. Ambos dispositivos necesitan Internet. El marcador, la simulación y los perfiles se quedan en la laptop. La web del mando es externa y puede contabilizar el uso del servicio. Comparte la invitación solo con quienes vayan a jugar.
+
+El script verifica la revisión y copia el SDK con su licencia de integración en `dist/mandos/sdk/LICENSE.md`. Para ofrecer esta opción hay que servir el directorio completo y comunicar la ruta de `mandos.html`. Para desactivarla basta omitir esa distribución. Al actualizar el SDK hay que revisar la licencia, fijar la nueva revisión y repetir las pruebas.
+
+---
+
 ## Los 6 Poderes Especiales
 
 - **Turbo Relámpago**: `+48%` velocidad durante `2.6s` y robo automático del balón al rozar rivales.

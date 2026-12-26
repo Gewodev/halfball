@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>HalfBall | Mandos locales</title>
+  <link rel="stylesheet" href="./src/styles/tokens.css" />
+  <link rel="stylesheet" href="./src/styles/layout.css" />
+  <link rel="stylesheet" href="./src/styles/components.css" />
+  <link rel="stylesheet" href="./src/mandos/mandos.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <canvas id="gameCanvas"></canvas>
+    <section id="home" class="screen-layer">
+      <div class="auth-hero">
+        <div class="auth-crest-badge">ESTADIO LOCAL</div>
+        <h1 class="auth-title">HALF<span>BALL</span></h1>
+        <button id="solo" class="px-btn px-btn-green px-btn-lg">Partido local</button>
+        <button id="duo" class="px-btn px-btn-gold px-btn-lg">2 Jugadores (Misma Laptop)</button>
+        <details id="keyboard" class="px-panel">
+          <summary>Teclado y mando físico</summary>
+          <div id="bindings"></div>
+          <button id="physical" class="px-btn px-btn-sm px-btn-slate">Mando físico: J1</button>
+        </details>
+      </div>
+      <div id="dock">
+        <section id="phones" class="px-panel" aria-label="Mandos móviles">
+          <h2>Mandos móviles</h2>
+          <p>Al conectar, Controller+ (controller.plus) recibe la solicitud de sala y transmite los controles por Internet. Puedes jugar sin conectar.</p>
+          <div id="seats"></div>
+          <p role="status" id="status"></p>
+          <div id="invite" hidden>
+            <img id="qr" alt="Invitación de Controller+" width="204" height="204" />
+            <div>
+              <strong>Escanea el QR en la laptop.</strong>
+              <p>Juega en el navegador del móvil con «Join in your browser». Puedes omitir el nombre. No necesitas cuenta ni instalar nada.</p>
+              <p id="code"></p>
+            </div>
+          </div>
+          <div id="options"></div>
+          <p class="guide">Palanca para apuntar. Toca TIRO para pasar o robar, mantén para cargar y suelta para rematar. START pausa el partido.</p>
+        </section>
+      </div>
+    </section>
+    <div id="hud-root"></div>
+    <div id="modal-root" class="modal-backdrop hidden" aria-hidden="true"></div>
+    <button id="manage" class="px-btn px-btn-sm px-btn-slate hidden"></button>
+    <dialog id="devices" aria-label="Mandos móviles">
+      <form method="dialog"><button class="px-btn px-btn-green">Volver</button></form>
+    </dialog>
+  </main>
+  <script type="module" src="./src/mandos/main.js"></script>
+</body>
+</html>

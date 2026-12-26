@@ -1,13 +1,11 @@
 import { GAME_MODES, TARGET_SCORES, TEAM_PALETTE } from '../data/constants.js';
 import { POWERS_CATALOG, getPowerById } from '../data/powers.js';
 import { getSquadStats } from '../engine/formations.js';
-import { profileStore } from '../services/profileStore.js';
 import { sound } from '../services/sound.js';
 import { icon } from './icons.js';
 import { attachModalDismiss } from './modalUtils.js';
 
-export function openTwoPlayerModal(modalRoot, currentConfig, { onStartMatch, onClose }) {
-  const profile = profileStore.activeProfile;
+export function openTwoPlayerModal(modalRoot, currentConfig, { onStartMatch, onClose, profile }) {
   const draft = {
     ...currentConfig,
     p1Team: 'LEFT',

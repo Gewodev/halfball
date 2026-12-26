@@ -986,9 +986,16 @@ export class GameEngine {
           }
           ix = Math.max(-1, Math.min(1, ix));
           iy = Math.max(-1, Math.min(1, iy));
-          if (ix === 0 && iy === 0 && this.gamepadInput?.active && (p.index === 0 || (mpState?.active && p.onlineSlot === mpState.localSlot))) {
-            ix = this.gamepadInput.x;
-            iy = this.gamepadInput.y;
+          if (ix === 0 && iy === 0) {
+            const local = this.state.modeKind === 'LOCAL';
+            const padIndex = local ? (this.localPadIndex ?? 0) : 0;
+            if (local && p.localStick) {
+              ix = p.localStick.x;
+              iy = p.localStick.y;
+            } else if (this.gamepadInput?.active && (p.index === padIndex || (mpState?.active && p.onlineSlot === mpState.localSlot))) {
+              ix = this.gamepadInput.x;
+              iy = this.gamepadInput.y;
+            }
           }
         }
 
